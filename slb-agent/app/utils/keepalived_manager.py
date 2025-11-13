@@ -359,6 +359,11 @@ class KeepalivedManager:
                 return instances
                 
             if os.path.exists(self.config_path):
+                # 检查配置文件是否为空
+                if os.path.getsize(self.config_path) == 0:
+                    logger.debug("Keepalived config file is empty, returning empty VRRP instances list")
+                    return instances
+                    
                 result = self.config_manager.load_config(self.config_path)
                 if result:
                     instances = list(self.config_manager.vrrp_instances)
@@ -366,6 +371,14 @@ class KeepalivedManager:
             logger.error(f"Error parsing VRRP instances from config: {str(e)}")
         
         return instances
+    
+    def parse_config_virtual_ips(self) -> List[str]:
+        """从配置文件中解析虚拟IP地址（通过keepalived-api）
+        
+        Returns:
+            List[str]: 虚拟IP地址列表
+        """
+        return self.parse_config_vips()
     
     def parse_config_real_servers(self) -> List[Dict[str, str]]:
         """
@@ -716,11 +729,3 @@ class KeepalivedManager:
                 logger.error(f"Error getting local IPs with socket: {str(e)}")
         
         return local_ips
-    
-    def parse_config_vips(self) -> List[str]:
-        """从配置中解析VIP地址（parse_config_virtual_ips的别名）
-        
-        Returns:
-            List[str]: VIP地址列表
-        """
-        return self.parse_config_virtual_ips()
