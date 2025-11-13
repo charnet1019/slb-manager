@@ -1,0 +1,52 @@
+# 忽略虚拟环境（Python）
+#venv/
+#.venv/
+#env/
+
+# 忽略测试相关文件
+htmlcov/
+.coverage
+*.coverage
+tests/
+test_*
+*_test.py
+
+# 忽略配置文件和环境变量
+.env
+.env.local
+.env.example
+.env.development
+.env.production
+
+# 忽略日志文件
+*.log
+app.log
+server.log
+
+# 忽略缓存和构建产物
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+*.pyd
+
+# 忽略 IDE 和编辑器文件
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# 忽略构建输出（如 FastAPI 的 dist）
+dist/
+build/
+out/
+
+# 忽略 node_modules（如果前端有 Node.js）
+node_modules/
+
+# 忽略其他常见临时文件
+*.tmp
+*.temp
+*.bak

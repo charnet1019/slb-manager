@@ -1,0 +1,30 @@
+[tool.poetry]
+name = "slb-agent"
+version = "0.1.0"
+description = "SLB Agent for watching etcd configuration changes and applying them to keepalived"
+authors = ["Your Name <you@example.com>"]
+license = "MIT"
+
+[tool.poetry.dependencies]
+python = "^3.8"
+python3-etcd3 = "^0.13.0"
+fastapi = "^0.110.0"
+uvicorn = "^0.29.0"
+keepalived-api = "^0.0.2"
+pyroute2 = ">=0.9.5"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0.0"
+pytest-cov = "^4.1.0"
+pytest-mock = "^3.12.0"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --cov=app --cov-report=term-missing"

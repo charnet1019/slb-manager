@@ -1,0 +1,51 @@
+[tool.poetry]
+name = "slb-controller"
+version = "0.1.0"
+description = "SLB Controller - Control plane for Server Load Balancer clusters"
+authors = ["SLB Manager Team"]
+license = "MIT"
+
+[tool.poetry.dependencies]
+python = "^3.10"
+fastapi = "^0.110"
+uvicorn = "^0.29"
+python3-etcd3 = "^0.13.0"
+keepalived-api = "^0.0.2"
+pyroute2 = ">=0.9.5"
+httpx = "^0.27"
+python-jose = "^3.3"
+passlib = "^1.7"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^7.0"
+pytest-cov = "^4.0"
+pytest-mock = "^3.11"
+black = "^23.0"
+flake8 = "^6.0"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry.scripts]
+slb-controller = "app.main:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "--cov=app --cov-report=term-missing --cov-report=html"
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:"
+]
