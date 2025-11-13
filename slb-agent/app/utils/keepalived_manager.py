@@ -412,110 +412,197 @@ class KeepalivedManager:
         status_list = []
         
         if not PYROUTE2_AVAILABLE:
-            logger.warning("pyroute2 not available, returning empty status list")
+            logger.debug("pyroute2 not available, returning empty status list")
             return status_list
         
         try:
             # 使用pyroute2获取IPVS信息
             with IPVS() as ipvs:
-                # 获取所有服务 - 使用'get'命令
+                # 获取所有服务
                 try:
-                    services = ipvs.service('get')
-                except TypeError:
-                    # 如果'get'参数不工作，尝试不传参数（旧版本API）
+                    # 尝试新版本API：使用info()获取IPVS信息
+                    ipvs.info()
+                    # 如果info()成功，说明IPVS可用，尝试获取服务
+                    services = []
                     try:
-                        services = ipvs.get_services()
-                    except:
-                        logger.error("Failed to get IPVS services using pyroute2 API")
-                        return status_list
-                
-                for service_msg in services:
-                    try:
-                        # 从netlink消息中提取服务信息
-                        attrs = dict(service_msg.get('attrs', []))
-                        vip = attrs.get('IPVS_SVC_ATTR_ADDR')
-                        vip_port = attrs.get('IPVS_SVC_ATTR_PORT')
-                        
-                        # 获取服务统计信息
-                        service_stats_data = attrs.get('IPVS_SVC_ATTR_STATS', {})
-                        if isinstance(service_stats_data, dict):
-                            service_stats = dict(service_stats_data.get('attrs', []))
-                        else:
-                            service_stats = {}
-                        
-                        # 获取该服务的所有目标服务器
+                        # 新API: 直接调用get_services
+                        services = list(ipvs.get_services())
+                    except (AttributeError, TypeError):
+                        # 如果新API不存在，尝试旧API
                         try:
-                            dests = ipvs.dest('get', addr=vip, port=vip_port)
-                        except TypeError:
+                            # 使用ipvsadm -Ln --stats命令作为备选方案
+                            result = subprocess.run(
+                                ['ipvsadm', '-Ln', '--stats'],
+                                capture_output=True,
+                                text=True,
+                                timeout=5
+                            )
+                            if result.returncode == 0:
+                                # 解析ipvsadm输出
+                                return self._parse_ipvsadm_output(result.stdout)
+                            else:
+                                logger.debug(f"ipvsadm command failed: {result.stderr}")
+                                return status_list
+                        except (FileNotFoundError, subprocess.TimeoutExpired) as cmd_error:
+                            logger.debug(f"ipvsadm command not available: {cmd_error}")
+                            return status_list
+                    
+                    # 处理服务列表
+                    for service_msg in services:
+                        try:
+                            # 从netlink消息中提取服务信息
+                            attrs = dict(service_msg.get('attrs', []))
+                            vip = attrs.get('IPVS_SVC_ATTR_ADDR')
+                            vip_port = attrs.get('IPVS_SVC_ATTR_PORT')
+                            
+                            # 获取服务统计信息
+                            service_stats_data = attrs.get('IPVS_SVC_ATTR_STATS', {})
+                            if isinstance(service_stats_data, dict):
+                                service_stats = dict(service_stats_data.get('attrs', []))
+                            else:
+                                service_stats = {}
+                            
+                            # 获取该服务的所有目标服务器
                             try:
-                                dests = ipvs.get_dests(addr=vip, port=vip_port)
-                            except:
+                                dests = list(ipvs.get_dests(addr=vip, port=vip_port))
+                            except (AttributeError, TypeError):
                                 dests = []
-                        
-                        for dest_msg in dests:
-                            try:
-                                # 从目标服务器消息中提取信息
-                                dest_attrs = dict(dest_msg.get('attrs', []))
-                                
-                                # 基本信息
-                                rs_info = {
-                                    'vip': vip,
-                                    'vip_port': vip_port,
-                                    'ip': dest_attrs.get('IPVS_DEST_ATTR_ADDR'),
-                                    'port': dest_attrs.get('IPVS_DEST_ATTR_PORT'),
-                                    'weight': dest_attrs.get('IPVS_DEST_ATTR_WEIGHT', 1),
-                                    'state': 'active',  # pyroute2不直接提供状态，默认为active
-                                }
-                                
-                                # 添加服务级别的统计信息
-                                if service_stats:
-                                    rs_info.update({
-                                        'service_conns': service_stats.get('IPVS_STATS_ATTR_CONNS', 0),
-                                        'service_inpkts': service_stats.get('IPVS_STATS_ATTR_INPKTS', 0),
-                                        'service_outpkts': service_stats.get('IPVS_STATS_ATTR_OUTPKTS', 0),
-                                        'service_inbytes': service_stats.get('IPVS_STATS_ATTR_INBYTES', 0),
-                                        'service_outbytes': service_stats.get('IPVS_STATS_ATTR_OUTBYTES', 0),
-                                        'service_cps': service_stats.get('IPVS_STATS_ATTR_CPS', 0),
-                                        'service_inpps': service_stats.get('IPVS_STATS_ATTR_INPPS', 0),
-                                        'service_outpps': service_stats.get('IPVS_STATS_ATTR_OUTPPS', 0),
-                                        'service_inbps': service_stats.get('IPVS_STATS_ATTR_INBPS', 0),
-                                        'service_outbps': service_stats.get('IPVS_STATS_ATTR_OUTBPS', 0),
-                                    })
-                                
-                                # 添加真实服务器级别的统计信息
-                                dest_stats_data = dest_attrs.get('IPVS_DEST_ATTR_STATS', {})
-                                if isinstance(dest_stats_data, dict):
-                                    dest_stats = dict(dest_stats_data.get('attrs', []))
-                                else:
-                                    dest_stats = {}
+                            
+                            for dest_msg in dests:
+                                try:
+                                    # 从目标服务器消息中提取信息
+                                    dest_attrs = dict(dest_msg.get('attrs', []))
                                     
-                                if dest_stats:
-                                    rs_info.update({
-                                        'rs_conns': dest_stats.get('IPVS_STATS_ATTR_CONNS', 0),
-                                        'rs_inpkts': dest_stats.get('IPVS_STATS_ATTR_INPKTS', 0),
-                                        'rs_outpkts': dest_stats.get('IPVS_STATS_ATTR_OUTPKTS', 0),
-                                        'rs_inbytes': dest_stats.get('IPVS_STATS_ATTR_INBYTES', 0),
-                                        'rs_outbytes': dest_stats.get('IPVS_STATS_ATTR_OUTBYTES', 0),
-                                        'rs_cps': dest_stats.get('IPVS_STATS_ATTR_CPS', 0),
-                                        'rs_inpps': dest_stats.get('IPVS_STATS_ATTR_INPPS', 0),
-                                        'rs_outpps': dest_stats.get('IPVS_STATS_ATTR_OUTPPS', 0),
-                                        'rs_inbps': dest_stats.get('IPVS_STATS_ATTR_INBPS', 0),
-                                        'rs_outbps': dest_stats.get('IPVS_STATS_ATTR_OUTBPS', 0),
-                                    })
-                                
-                                status_list.append(rs_info)
-                            except Exception as dest_error:
-                                logger.debug(f"Error processing destination: {str(dest_error)}")
-                                continue
-                                
-                    except Exception as svc_error:
-                        logger.debug(f"Error processing service: {str(svc_error)}")
-                        continue
+                                    # 基本信息
+                                    rs_info = {
+                                        'vip': vip,
+                                        'vip_port': vip_port,
+                                        'ip': dest_attrs.get('IPVS_DEST_ATTR_ADDR'),
+                                        'port': dest_attrs.get('IPVS_DEST_ATTR_PORT'),
+                                        'weight': dest_attrs.get('IPVS_DEST_ATTR_WEIGHT', 1),
+                                        'state': 'active',
+                                    }
+                                    
+                                    # 添加服务级别的统计信息
+                                    if service_stats:
+                                        rs_info.update({
+                                            'service_conns': service_stats.get('IPVS_STATS_ATTR_CONNS', 0),
+                                            'service_inpkts': service_stats.get('IPVS_STATS_ATTR_INPKTS', 0),
+                                            'service_outpkts': service_stats.get('IPVS_STATS_ATTR_OUTPKTS', 0),
+                                            'service_inbytes': service_stats.get('IPVS_STATS_ATTR_INBYTES', 0),
+                                            'service_outbytes': service_stats.get('IPVS_STATS_ATTR_OUTBYTES', 0),
+                                            'service_cps': service_stats.get('IPVS_STATS_ATTR_CPS', 0),
+                                            'service_inpps': service_stats.get('IPVS_STATS_ATTR_INPPS', 0),
+                                            'service_outpps': service_stats.get('IPVS_STATS_ATTR_OUTPPS', 0),
+                                            'service_inbps': service_stats.get('IPVS_STATS_ATTR_INBPS', 0),
+                                            'service_outbps': service_stats.get('IPVS_STATS_ATTR_OUTBPS', 0),
+                                        })
+                                    
+                                    # 添加真实服务器级别的统计信息
+                                    dest_stats_data = dest_attrs.get('IPVS_DEST_ATTR_STATS', {})
+                                    if isinstance(dest_stats_data, dict):
+                                        dest_stats = dict(dest_stats_data.get('attrs', []))
+                                    else:
+                                        dest_stats = {}
+                                        
+                                    if dest_stats:
+                                        rs_info.update({
+                                            'rs_conns': dest_stats.get('IPVS_STATS_ATTR_CONNS', 0),
+                                            'rs_inpkts': dest_stats.get('IPVS_STATS_ATTR_INPKTS', 0),
+                                            'rs_outpkts': dest_stats.get('IPVS_STATS_ATTR_OUTPKTS', 0),
+                                            'rs_inbytes': dest_stats.get('IPVS_STATS_ATTR_INBYTES', 0),
+                                            'rs_outbytes': dest_stats.get('IPVS_STATS_ATTR_OUTBYTES', 0),
+                                            'rs_cps': dest_stats.get('IPVS_STATS_ATTR_CPS', 0),
+                                            'rs_inpps': dest_stats.get('IPVS_STATS_ATTR_INPPS', 0),
+                                            'rs_outpps': dest_stats.get('IPVS_STATS_ATTR_OUTPPS', 0),
+                                            'rs_inbps': dest_stats.get('IPVS_STATS_ATTR_INBPS', 0),
+                                            'rs_outbps': dest_stats.get('IPVS_STATS_ATTR_OUTBPS', 0),
+                                        })
+                                    
+                                    status_list.append(rs_info)
+                                except Exception as dest_error:
+                                    logger.debug(f"Error processing destination: {str(dest_error)}")
+                                    continue
+                                    
+                        except Exception as svc_error:
+                            logger.debug(f"Error processing service: {str(svc_error)}")
+                            continue
+                            
+                except Exception as info_error:
+                    # IPVS不可用或模块未加载
+                    if 'Invalid argument' in str(info_error) or 'No such file or directory' in str(info_error):
+                        logger.debug(f"IPVS not available or module not loaded: {info_error}")
+                    else:
+                        logger.debug(f"Error accessing IPVS: {info_error}")
+                    return status_list
                         
         except Exception as e:
-            logger.error(f"Error getting real server status: {str(e)}")
-            import traceback
-            logger.error(f"Traceback: {traceback.format_exc()}")
+            # 只在非预期错误时记录错误
+            if 'Invalid argument' not in str(e) and 'No such file or directory' not in str(e):
+                logger.error(f"Unexpected error getting real server status: {str(e)}")
+                import traceback
+                logger.error(f"Traceback: {traceback.format_exc()}")
+            else:
+                logger.debug(f"IPVS not available: {str(e)}")
+        
+        return status_list
+    
+    def _parse_ipvsadm_output(self, output: str) -> List[Dict]:
+        """解析ipvsadm命令输出
+        
+        Args:
+            output: ipvsadm -Ln --stats命令输出
+            
+        Returns:
+            List[Dict]: 真实服务器状态列表
+        """
+        status_list = []
+        current_vip = None
+        current_vip_port = None
+        
+        try:
+            for line in output.splitlines():
+                line = line.strip()
+                if not line or line.startswith('IP'):
+                    continue
+                
+                # 解析虚拟服务器行
+                if line.startswith('TCP') or line.startswith('UDP'):
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        vip_info = parts[1].split(':')
+                        if len(vip_info) == 2:
+                            current_vip = vip_info[0]
+                            current_vip_port = int(vip_info[1])
+                # 解析真实服务器行
+                elif line.startswith('->'):
+                    if current_vip and current_vip_port:
+                        parts = line.split()
+                        if len(parts) >= 2:
+                            rs_info_str = parts[1]
+                            rs_parts = rs_info_str.split(':')
+                            if len(rs_parts) == 2:
+                                rs_info = {
+                                    'vip': current_vip,
+                                    'vip_port': current_vip_port,
+                                    'ip': rs_parts[0],
+                                    'port': int(rs_parts[1]),
+                                    'weight': 1,
+                                    'state': 'active',
+                                }
+                                # 如果有统计信息，添加它们
+                                if len(parts) >= 6:
+                                    try:
+                                        rs_info['rs_conns'] = int(parts[2])
+                                        rs_info['rs_inpkts'] = int(parts[3])
+                                        rs_info['rs_outpkts'] = int(parts[4])
+                                        rs_info['rs_inbytes'] = int(parts[5])
+                                        rs_info['rs_outbytes'] = int(parts[6]) if len(parts) >= 7 else 0
+                                    except (ValueError, IndexError):
+                                        pass
+                                status_list.append(rs_info)
+        except Exception as e:
+            logger.debug(f"Error parsing ipvsadm output: {str(e)}")
         
         return status_list
     
