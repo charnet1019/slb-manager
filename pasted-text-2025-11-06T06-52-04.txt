@@ -1,0 +1,537 @@
+import os
+import subprocess
+import logging
+import socket
+import time
+from typing import Dict, List
+from app.core.config import settings
+from app.core.exceptions import KeepalivedError
+
+# 配置日志
+logger = logging.getLogger(__name__)
+
+# 导入keepalived-api
+from keepalived_config import KeepAlivedConfigManager
+# 导入pyroute2用于获取真实服务器状态
+try:
+    from pyroute2 import IPVS, IPVSService, IPVSDest
+    PYROUTE2_AVAILABLE = True
+except ImportError:
+    PYROUTE2_AVAILABLE = False
+    logger.warning("pyroute2 not available, real server status will not be available")
+
+PSUTIL_AVAILABLE = False
+psutil = None
+
+try:
+    import psutil as _psutil
+    psutil = _psutil
+    PSUTIL_AVAILABLE = True
+except ImportError:
+    logger.warning("psutil not available")
+
+class KeepalivedManager:
+    """Keepalived服务管理器"""
+    
+    def __init__(self):
+        self.config_path = settings.KEEPALIVED_CONFIG_PATH
+        self.service_name = settings.KEEPALIVED_SERVICE_NAME
+        self.config_manager = KeepAlivedConfigManager()
+    
+    def get_all_local_ips(self) -> List[str]:
+        """
+        获取本机所有网络接口的IPv4地址
+        
+        Returns:
+            List[str]: 本机所有IPv4地址列表
+        """
+        local_ips = []
+        
+        if PSUTIL_AVAILABLE and psutil is not None:
+            # 使用psutil获取所有网络接口的IP地址
+            try:
+                for interface, addrs in psutil.net_if_addrs().items():
+                    for addr in addrs:
+                        if addr.family == socket.AF_INET:
+                            ip = addr.address
+                            # 过滤掉回环地址和链路本地地址
+                            if not (ip.startswith("127.") or ip.startswith("169.254.")):
+                                local_ips.append(ip)
+            except Exception as e:
+                logger.error(f"Error getting local IPs with psutil: {str(e)}")
+        else:
+            # 使用备用方法获取IP地址
+            try:
+                # 使用ip命令获取IP地址
+                result = subprocess.run(["ip", "-4", "addr", "show"], capture_output=True, text=True, timeout=5)
+                if result.returncode == 0:
+                    for line in result.stdout.splitlines():
+                        line = line.strip()
+                        if line.startswith("inet "):
+                            # 提取IP地址部分，去除子网掩码
+                            ip_with_cidr = line.split()[1]
+                            ip = ip_with_cidr.split('/')[0]
+                            if not (ip.startswith("127.") or ip.startswith("169.254.")):
+                                local_ips.append(ip)
+                if local_ips:
+                    logger.debug(f"Found local IPs using 'ip' command: {local_ips}")
+            except Exception as e:
+                logger.warning(f"Failed to get IPs using 'ip' command: {e}")
+            
+            # 如果仍然没有IP，使用hostname方法
+            if not local_ips:
+                try:
+                    result = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=5)
+                    if result.returncode == 0:
+                        for ip in result.stdout.strip().split():
+                            if ip and not (ip.startswith("127.") or ip.startswith("169.254.")):
+                                local_ips.append(ip)
+                    if local_ips:
+                        logger.debug(f"Found local IPs using 'hostname -I' command: {local_ips}")
+                except Exception as e:
+                    logger.warning(f"Failed to get IPs using 'hostname -I' command: {e}")
+            
+            # 最后的备用方法
+            if not local_ips:
+                try:
+                    # 使用socket.gethostbyname获取主机名对应的IP
+                    hostname = socket.gethostname()
+                    host_ips = socket.gethostbyname_ex(hostname)[2]
+                    for ip in host_ips:
+                        if not (ip.startswith("127.") or ip.startswith("169.254.")):
+                            local_ips.append(ip)
+                except Exception as e:
+                    logger.error(f"Error getting local IPs with socket: {str(e)}")
+                
+        return local_ips
+    
+    def write_config(self, config_content: str) -> bool:
+        """
+        将配置内容写入keepalived配置文件
+        
+        Args:
+            config_content: keepalived配置内容
+            
+        Returns:
+            bool: 是否写入成功
+            
+        Raises:
+            KeepalivedError: 写入配置文件时出错
+        """
+        try:
+            # 确保配置目录存在
+            config_dir = os.path.dirname(self.config_path)
+            if not os.path.exists(config_dir):
+                os.makedirs(config_dir, exist_ok=True)
+            
+            # 写入配置文件
+            with open(self.config_path, 'w') as f:
+                f.write(config_content)
+            
+            logger.info(f"Keepalived configuration written to {self.config_path}")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to write keepalived config: {str(e)}")
+            return False
+
+    def validate_config(self) -> bool:
+        """
+        验证keepalived配置文件语法
+        
+        Returns:
+            bool: 配置是否有效
+            
+        Raises:
+            KeepalivedError: 验证配置时出错
+        """
+        try:
+            result = subprocess.run(
+                ["keepalived", "-t", "-f", self.config_path],
+                capture_output=True,
+                text=True,
+                timeout=10  # 添加超时限制
+            )
+            
+            if result.returncode != 0:
+                logger.error(f"Keepalived config validation failed: {result.stderr}")
+                return False
+                
+            logger.info("Keepalived configuration validated successfully")
+            return True
+        except subprocess.TimeoutExpired:
+            logger.error("Keepalived config validation timed out")
+            return False
+        except FileNotFoundError:
+            logger.error("keepalived command not found. Is keepalived installed?")
+            return False
+        except Exception as e:
+            raise KeepalivedError(f"Failed to validate keepalived config: {str(e)}")
+    
+    def reload_service(self) -> bool:
+        """
+        重载keepalived服务
+        
+        Returns:
+            bool: 是否重载成功
+            
+        Raises:
+            KeepalivedError: 重载服务时出错
+        """
+        try:
+            # 尝试使用systemctl重载
+            result = subprocess.run(
+                ["systemctl", "reload", self.service_name],
+                capture_output=True,
+                text=True
+            )
+            
+            if result.returncode == 0:
+                logger.info("Keepalived service reloaded via systemctl")
+                return True
+            
+            # 如果systemctl失败，尝试直接kill -HUP
+            result = subprocess.run(
+                ["pkill", "-HUP", "keepalived"],
+                capture_output=True,
+                text=True
+            )
+            
+            if result.returncode == 0:
+                logger.info("Keepalived service reloaded via pkill -HUP")
+                return True
+                
+            logger.error(f"Failed to reload keepalived service: {result.stderr}")
+            return False
+        except Exception as e:
+            raise KeepalivedError(f"Failed to reload keepalived service: {str(e)}")
+    
+    def restart_service(self) -> bool:
+        """
+        重启keepalived服务
+        
+        Returns:
+            bool: 是否重启成功
+            
+        Raises:
+            KeepalivedError: 重启服务时出错
+        """
+        try:
+            result = subprocess.run(
+                ["systemctl", "restart", self.service_name],
+                capture_output=True,
+                text=True
+            )
+            
+            if result.returncode == 0:
+                logger.info("Keepalived service restarted successfully")
+                return True
+                
+            logger.error(f"Failed to restart keepalived service: {result.stderr}")
+            return False
+        except Exception as e:
+            raise KeepalivedError(f"Failed to restart keepalived service: {str(e)}")
+    
+    def is_running(self) -> bool:
+        """
+        检查keepalived服务是否正在运行
+        
+        Returns:
+            bool: 服务是否正在运行
+        """
+        try:
+            result = subprocess.run(
+                ["systemctl", "is-active", "--quiet", self.service_name],
+                capture_output=True
+            )
+            return result.returncode == 0
+        except Exception:
+            return False
+    
+    def start_service(self) -> bool:
+        """
+        启动keepalived服务
+        
+        Returns:
+            bool: 是否启动成功
+        """
+        try:
+            result = subprocess.run(
+                ["systemctl", "start", self.service_name],
+                capture_output=True,
+                text=True
+            )
+            
+            if result.returncode == 0:
+                logger.info("Keepalived service started successfully")
+                return True
+                
+            logger.error(f"Failed to start keepalived service: {result.stderr}")
+            return False
+        except Exception as e:
+            logger.error(f"Failed to start keepalived service: {str(e)}")
+            return False
+    
+    def check_vip_presence(self, stable_check: bool = False) -> bool:
+        """
+        检查当前节点是否有VIP地址
+        
+        Args:
+            stable_check: 是否进行稳定检查（多次检测取多数结果）
+        
+        Returns:
+            bool: 节点是否有VIP地址
+        """
+        try:
+            if stable_check:
+                # 进行稳定检查：多次检测取多数结果
+                results = []
+                for i in range(3):
+                    result = self._single_vip_check()
+                    results.append(result)
+                    if i < 2:  # 不是最后一次检查时等待一小段时间
+                        time.sleep(0.1)
+                
+                # 取多数结果
+                true_count = sum(1 for r in results if r)
+                false_count = len(results) - true_count
+                return true_count > false_count
+            else:
+                # 单次检查
+                return self._single_vip_check()
+        except Exception as e:
+            logger.error(f"Error checking VIP presence: {str(e)}")
+            return False
+    
+    def _single_vip_check(self) -> bool:
+        """
+        单次VIP地址检查
+        
+        Returns:
+            bool: 节点是否有VIP地址
+        """
+        # 获取本机所有IP地址
+        local_ips = self.get_all_local_ips()
+        
+        # 获取配置中的VIP地址
+        vips = self.parse_config_virtual_ips()
+        
+        # 检查VIP是否在本机IP列表中
+        for vip in vips:
+            # 处理带CIDR格式的VIP地址 (如 192.168.16.10/24)
+            clean_vip = vip.split('/')[0] if '/' in vip else vip
+            if clean_vip in local_ips:
+                return True
+                
+        return False
+    
+    def get_vrrp_status(self) -> Dict[str, str]:
+        """
+        获取VRRP实例状态（通过keepalived-api解析配置文件）
+        
+        Returns:
+            Dict[str, str]: VRRP实例名称到状态的映射
+        """
+        status = {}
+        try:
+            # 加载配置文件
+            if os.path.exists(self.config_path):
+                # 使用keepalived-api加载配置
+                result = self.config_manager.load_config(self.config_path)
+                if result:
+                    # 获取所有VRRP实例
+                    for instance_name in self.config_manager.vrrp_instances:
+                        vrrp_instance = self.config_manager.vrrp.get_vrrp_instance(instance_name)
+                        if vrrp_instance:
+                            # 查找state参数
+                            for param in vrrp_instance.params:
+                                if hasattr(param, 'name') and param.name == 'state':
+                                    status[instance_name] = param.value
+                                    break
+                else:
+                    logger.error(f"Failed to load keepalived config: {result.message}")
+            else:
+                logger.debug(f"Keepalived config file not found: {self.config_path}")
+                
+        except Exception as e:
+            logger.error(f"Error getting VRRP status: {str(e)}")
+        
+        return status
+    
+    def get_real_server_status(self) -> List[Dict[str, str]]:
+        """
+        获取真实服务器状态（通过pyroute2获取IPVS状态）
+        
+        Returns:
+            List[Dict[str, str]]: 真实服务器状态列表
+        """
+        status = []
+        try:
+            if not PYROUTE2_AVAILABLE or IPVS is None or IPVSService is None or IPVSDest is None:
+                logger.debug("pyroute2 not available or IPVS classes not loaded, skipping real server status")
+                return status
+                
+            # 使用pyroute2获取IPVS信息
+            ipvs = IPVS()
+            
+            # 获取所有服务
+            for service_msg in ipvs.service('dump'):
+                try:
+                    # 使用IPVSService.from_message()正确处理消息对象
+                    service = IPVSService.from_message(service_msg)
+                    vip_addr = service.get('addr')
+                    vip_port = service.get('port')
+                except Exception as e:
+                    logger.warning(f"Error processing service message: {str(e)}, using raw message")
+                    # 如果无法使用from_message，直接使用消息对象
+                    service = service_msg
+                    vip_addr = service.get('addr')
+                    vip_port = service.get('port')
+                
+                # 获取该服务下的所有真实服务器
+                try:
+                    for dest_msg in ipvs.dest('dump', service=service):
+                        try:
+                            # 使用IPVSDest.from_message()正确处理消息对象
+                            dest = IPVSDest.from_message(dest_msg)
+                        except Exception as e:
+                            logger.warning(f"Error processing destination message: {str(e)}, using raw message")
+                            # 如果无法使用from_message，直接使用消息对象
+                            dest = dest_msg
+                        
+                        status.append({
+                            "vip": vip_addr,
+                            "vip_port": str(vip_port),
+                            "ip": dest.get('addr'),
+                            "port": str(dest.get('port')),
+                            "weight": str(dest.get('weight', 0)),
+                            "state": "UP" if dest.get('weight', 0) > 0 else "DOWN"
+                        })
+                except Exception as e:
+                    logger.error(f"Error dumping IPVS destinations for service {vip_addr}:{vip_port}: {str(e)}")
+                    continue
+                
+        except PermissionError:
+            logger.error("Permission denied when accessing IPVS. Try running with sudo.")
+        except Exception as e:
+            logger.error(f"Error getting real server status: {str(e)}")
+            import traceback
+            logger.error(f"Traceback: {traceback.format_exc()}")
+        
+        logger.info(f"Returning {len(status)} real server status entries")
+        return status
+    
+    def parse_config_vrrp_instances(self) -> List[str]:
+        """
+        从配置文件中解析VRRP实例名称（通过keepalived-api）
+        
+        Returns:
+            List[str]: VRRP实例名称列表
+        """
+        instances = []
+        try:
+            if os.path.exists(self.config_path):
+                # 使用keepalived-api加载配置
+                result = self.config_manager.load_config(self.config_path)
+                if result:
+                    # 获取所有VRRP实例名称
+                    instances = list(self.config_manager.vrrp_instances)
+                else:
+                    logger.error(f"Failed to load keepalived config: {result.message}")
+        except Exception as e:
+            logger.error(f"Error parsing VRRP instances from config: {str(e)}")
+        
+        return instances
+    
+    def parse_config_virtual_ips(self) -> List[str]:
+        """
+        从配置文件中解析虚拟IP地址（通过keepalived-api）
+        
+        Returns:
+            List[str]: 虚拟IP地址列表
+        """
+        virtual_ips = []
+        try:
+            if os.path.exists(self.config_path):
+                # 使用keepalived-api加载配置
+                result = self.config_manager.load_config(self.config_path)
+                if result:
+                    # 获取所有VRRP实例中的虚拟IP地址
+                    for instance_name in self.config_manager.vrrp_instances:
+                        vrrp_instance = self.config_manager.vrrp.get_vrrp_instance(instance_name)
+                        if vrrp_instance:
+                            # 查找virtual_ipaddress参数或块
+                            for param in vrrp_instance.params:
+                                if hasattr(param, 'name') and param.name == 'virtual_ipaddress':
+                                    # virtual_ipaddress可能是一个块（KeepAlivedConfigBlock）
+                                    if hasattr(param, 'params'):
+                                        # 处理块中的参数
+                                        for sub_param in param.params:
+                                            if hasattr(sub_param, 'name') and sub_param.name:
+                                                # 确保添加的是完整的IP地址，而不是参数名
+                                                if hasattr(sub_param, 'value') and sub_param.value:
+                                                    virtual_ips.append(sub_param.value)
+                                                else:
+                                                    virtual_ips.append(sub_param.name)
+                                    # virtual_ipaddress也可能是一个列表
+                                    elif isinstance(param.value, list):
+                                        for item in param.value:
+                                            if isinstance(item, str):
+                                                virtual_ips.append(item)
+                                            elif hasattr(item, 'name') and item.name:
+                                                virtual_ips.append(item.name)
+                                    elif param.value:
+                                        if isinstance(param.value, str):
+                                            virtual_ips.append(param.value)
+                                        elif hasattr(param.value, 'name') and param.value.name:
+                                            virtual_ips.append(param.value.name)
+                                    break
+                else:
+                    logger.error(f"Failed to load keepalived config: {result.message}")
+        except Exception as e:
+            logger.error(f"Error parsing virtual IPs from config: {str(e)}")
+            import traceback
+            logger.error(f"Traceback: {traceback.format_exc()}")
+        
+        logger.debug(f"Parsed virtual IPs from config: {virtual_ips}")
+        return virtual_ips
+    
+    def parse_config_real_servers(self) -> List[Dict[str, str]]:
+        """
+        从配置文件中解析真实服务器信息（通过keepalived-api）
+        
+        Returns:
+            List[Dict[str, str]]: 真实服务器信息列表
+        """
+        servers = []
+        try:
+            if os.path.exists(self.config_path):
+                # 使用keepalived-api加载配置
+                result = self.config_manager.load_config(self.config_path)
+                if result and result.ok:
+                    # 获取所有虚拟服务器
+                    for vs_name in self.config_manager.virtual_servers:
+                        # 从虚拟服务器名称中提取IP和端口
+                        # 虚拟服务器名称格式为 "virtual_server_{ip}_{port}"
+                        parts = vs_name.split('_')
+                        if len(parts) >= 4:
+                            ip = parts[2]
+                            try:
+                                port = int(parts[3])  # 端口应该是整数
+                                
+                                # 使用正确的参数调用get_virtual_server方法
+                                vs_result = self.config_manager.virtual_server.get_virtual_server(ip, port)
+                                if vs_result and vs_result.ok and vs_result.data:
+                                    servers.append({
+                                        "ip": ip,
+                                        "port": str(port)  # 保持字符串格式以与其他代码兼容
+                                    })
+                            except ValueError:
+                                # 如果端口不是有效整数，跳过这个虚拟服务器
+                                logger.warning(f"Invalid port in virtual server name: {vs_name}")
+                                continue
+                else:
+                    logger.error(f"Failed to load keepalived config: {result.message if result else 'Unknown error'}")
+        except Exception as e:
+            logger.error(f"Error parsing real servers from config: {str(e)}")
+        
+        return servers

@@ -1,20 +1,37 @@
 import os
 import subprocess
 import logging
+import socket
+import time
 from typing import List, Dict, Optional
 from app.core.config import settings
+from app.core.exceptions import KeepalivedError
 
+# 导入keepalived-api
 try:
     from keepalived_config import KeepAlivedConfigManager
     KEEPALIVED_CONFIG_AVAILABLE = True
 except ImportError:
     KEEPALIVED_CONFIG_AVAILABLE = False
     
+# 导入pyroute2用于获取真实服务器状态
 try:
     from pyroute2 import IPVS, IPVSService, IPVSDest
     PYROUTE2_AVAILABLE = True
 except ImportError:
     PYROUTE2_AVAILABLE = False
+    logger = logging.getLogger(__name__)
+    logger.warning("pyroute2 not available, real server status will not be available")
+
+# 尝试导入psutil用于获取本地IP
+PSUTIL_AVAILABLE = False
+psutil = None
+try:
+    import psutil as _psutil
+    psutil = _psutil
+    PSUTIL_AVAILABLE = True
+except ImportError:
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +86,9 @@ class KeepalivedManager:
         
         Returns:
             bool: 配置是否有效
+            
+        Raises:
+            KeepalivedError: 验证配置时出错
         """
         try:
             # 检查配置文件是否为空
@@ -80,18 +100,24 @@ class KeepalivedManager:
             result = subprocess.run(
                 ["keepalived", "-t", "-f", self.config_path],
                 capture_output=True,
-                text=True
+                text=True,
+                timeout=10  # 添加超时限制
             )
             
-            if result.returncode == 0:
-                logger.info("Configuration validation passed")
-                return True
-            else:
-                logger.error(f"Configuration validation failed: {result.stderr}")
+            if result.returncode != 0:
+                logger.error(f"Keepalived config validation failed: {result.stderr}")
                 return False
-        except Exception as e:
-            logger.error(f"Failed to validate configuration: {str(e)}")
+                
+            logger.info("Keepalived configuration validated successfully")
+            return True
+        except subprocess.TimeoutExpired:
+            logger.error("Keepalived config validation timed out")
             return False
+        except FileNotFoundError:
+            logger.error("keepalived command not found. Is keepalived installed?")
+            return False
+        except Exception as e:
+            raise KeepalivedError(f"Failed to validate keepalived config: {str(e)}")
     
     def start_service(self) -> bool:
         """启动Keepalived服务
@@ -121,8 +147,12 @@ class KeepalivedManager:
         
         Returns:
             bool: 是否成功
+            
+        Raises:
+            KeepalivedError: 重载服务时出错
         """
         try:
+            # 尝试使用systemctl重载
             result = subprocess.run(
                 ["systemctl", "reload", self.service_name],
                 capture_output=True,
@@ -130,14 +160,24 @@ class KeepalivedManager:
             )
             
             if result.returncode == 0:
-                logger.info("Keepalived service reloaded successfully")
+                logger.info("Keepalived service reloaded via systemctl")
                 return True
-            else:
-                logger.error(f"Failed to reload Keepalived service: {result.stderr}")
-                return False
-        except Exception as e:
-            logger.error(f"Failed to reload Keepalived service: {str(e)}")
+            
+            # 如果systemctl失败，尝试直接kill -HUP
+            result = subprocess.run(
+                ["pkill", "-HUP", "keepalived"],
+                capture_output=True,
+                text=True
+            )
+            
+            if result.returncode == 0:
+                logger.info("Keepalived service reloaded via pkill -HUP")
+                return True
+                
+            logger.error(f"Failed to reload keepalived service: {result.stderr}")
             return False
+        except Exception as e:
+            raise KeepalivedError(f"Failed to reload keepalived service: {str(e)}")
     
     def restart_service(self) -> bool:
         """重启Keepalived服务
@@ -179,94 +219,96 @@ class KeepalivedManager:
             return False
     
     def get_vrrp_status(self) -> Dict[str, str]:
-        """获取VRRP状态
+        """获取VRRP实例状态（通过keepalived-api解析配置文件）
         
         Returns:
-            Dict[str, str]: VRRP实例名称和状态的映射
+            Dict[str, str]: VRRP实例名称到状态的映射
         """
         status = {}
         try:
             if not self.config_manager:
                 logger.warning("Config manager not available, cannot get VRRP status")
                 return status
-                
+            
+            # 加载配置文件
             if os.path.exists(self.config_path):
                 # 检查配置文件是否为空
                 if os.path.getsize(self.config_path) == 0:
                     logger.debug("Keepalived config file is empty, returning empty VRRP status")
                     return status
-                    
+                
+                # 使用keepalived-api加载配置
                 result = self.config_manager.load_config(self.config_path)
-                if result and result.ok:
+                if result:
+                    # 获取所有VRRP实例
                     for instance_name in self.config_manager.vrrp_instances:
-                        # get_vrrp_instance直接返回KeepAlivedConfigBlock对象，不是Result对象
                         vrrp_instance = self.config_manager.vrrp.get_vrrp_instance(instance_name)
                         if vrrp_instance:
-                            # 尝试从实例中获取state属性
-                            if hasattr(vrrp_instance, 'state'):
-                                status[instance_name] = vrrp_instance.state
-                            else:
-                                # 如果没有state属性，默认为UNKNOWN
-                                status[instance_name] = "UNKNOWN"
+                            # 查找state参数
+                            for param in vrrp_instance.params:
+                                if hasattr(param, 'name') and param.name == 'state':
+                                    status[instance_name] = param.value
+                                    break
+                else:
+                    logger.error(f"Failed to load keepalived config: {result.message if hasattr(result, 'message') else 'Unknown error'}")
+            else:
+                logger.debug(f"Keepalived config file not found: {self.config_path}")
+                
         except Exception as e:
             logger.error(f"Error getting VRRP status: {str(e)}")
-            import traceback
-            logger.error(f"Traceback: {traceback.format_exc()}")
         
         return status
     
-    def check_vip_presence(self) -> bool:
-        """检查节点是否拥有VIP
+    def check_vip_presence(self, stable_check: bool = False) -> bool:
+        """检查当前节点是否有VIP地址
+        
+        Args:
+            stable_check: 是否进行稳定检查（多次检测取多数结果）
         
         Returns:
-            bool: 是否拥有VIP
+            bool: 节点是否有VIP地址
         """
         try:
-            # 获取配置中的所有VIP
-            vips = self.parse_config_vips()
-            if not vips:
-                logger.debug("No VIPs configured")
-                return False
-            
-            # 获取本机所有IP地址
-            result = subprocess.run(
-                ["ip", "-4", "addr", "show"],
-                capture_output=True,
-                text=True
-            )
-            
-            if result.returncode != 0:
-                logger.error(f"Failed to get IP addresses: {result.stderr}")
-                return False
-            
-            local_ips = []
-            for line in result.stdout.splitlines():
-                line = line.strip()
-                if line.startswith("inet "):
-                    # 提取IP地址（不含子网掩码）
-                    ip_with_mask = line.split()[1]
-                    ip = ip_with_mask.split('/')[0]
-                    local_ips.append(ip)
-            
-            logger.debug(f"Local IPs: {local_ips}")
-            logger.debug(f"VIPs from config: {vips}")
-            
-            # 检查是否有任何VIP在本地IP列表中
-            for vip in vips:
-                # VIP可能包含子网掩码，需要提取纯IP地址
-                vip_ip = vip.split('/')[0] if '/' in vip else vip
-                if vip_ip in local_ips:
-                    logger.info(f"Found VIP {vip_ip} on local machine")
-                    return True
-            
-            logger.debug("No VIP found on local machine")
-            return False
-            
+            if stable_check:
+                # 进行稳定检查：多次检测取多数结果
+                results = []
+                for i in range(3):
+                    result = self._single_vip_check()
+                    results.append(result)
+                    if i < 2:  # 不是最后一次检查时等待一小段时间
+                        time.sleep(0.1)
+                
+                # 取多数结果
+                true_count = sum(1 for r in results if r)
+                false_count = len(results) - true_count
+                return true_count > false_count
+            else:
+                # 单次检查
+                return self._single_vip_check()
         except Exception as e:
             logger.error(f"Error checking VIP presence: {str(e)}")
-            import traceback
-            logger.error(f"Traceback: {traceback.format_exc()}")
             return False
+    
+    def _single_vip_check(self) -> bool:
+        """单次VIP地址检查
+        
+        Returns:
+            bool: 节点是否有VIP地址
+        """
+        # 获取本机所有IP地址
+        local_ips = self.get_all_local_ips()
+        
+        # 获取配置中的VIP地址
+        vips = self.parse_config_virtual_ips()
+        
+        # 检查VIP是否在本机IP列表中
+        for vip in vips:
+            # 处理带CIDR格式的VIP地址 (如 192.168.16.10/24)
+            clean_vip = vip.split('/')[0] if '/' in vip else vip
+            if clean_vip in local_ips:
+                return True
+                
+        return False
     
     def parse_config_vips(self) -> List[str]:
         """从配置文件中解析VIP地址
@@ -607,38 +649,78 @@ class KeepalivedManager:
         return status_list
     
     def get_all_local_ips(self) -> List[str]:
-        """获取本地所有IP地址
+        """获取本机所有网络接口的IPv4地址
         
         Returns:
-            List[str]: IP地址列表
+            List[str]: 本机所有IPv4地址列表
         """
         local_ips = []
+        
+        if PSUTIL_AVAILABLE and psutil is not None:
+            # 使用psutil获取所有网络接口的IP地址
+            try:
+                for interface, addrs in psutil.net_if_addrs().items():
+                    for addr in addrs:
+                        if addr.family == socket.AF_INET:
+                            ip = addr.address
+                            # 过滤掉回环地址和链路本地地址
+                            if not (ip.startswith("127.") or ip.startswith("169.254.")):
+                                local_ips.append(ip)
+                return local_ips
+            except Exception as e:
+                logger.error(f"Error getting local IPs with psutil: {str(e)}")
+        
+        # 使用备用方法获取IP地址
         try:
-            result = subprocess.run(
-                ["ip", "-4", "addr", "show"],
-                capture_output=True,
-                text=True
-            )
-            
+            # 使用ip命令获取IP地址
+            result = subprocess.run(["ip", "-4", "addr", "show"], capture_output=True, text=True, timeout=5)
             if result.returncode == 0:
                 for line in result.stdout.splitlines():
                     line = line.strip()
                     if line.startswith("inet "):
-                        # 提取IP地址（不含子网掩码）
-                        ip_with_mask = line.split()[1]
-                        ip = ip_with_mask.split('/')[0]
-                        local_ips.append(ip)
-            else:
-                logger.error(f"Failed to get local IPs: {result.stderr}")
+                        # 提取IP地址部分，去除子网掩码
+                        ip_with_cidr = line.split()[1]
+                        ip = ip_with_cidr.split('/')[0]
+                        if not (ip.startswith("127.") or ip.startswith("169.254.")):
+                            local_ips.append(ip)
+            if local_ips:
+                logger.debug(f"Found local IPs using 'ip' command: {local_ips}")
+                return local_ips
         except Exception as e:
-            logger.error(f"Error getting local IPs: {str(e)}")
+            logger.warning(f"Failed to get IPs using 'ip' command: {e}")
+        
+        # 如果仍然没有IP，使用hostname方法
+        if not local_ips:
+            try:
+                result = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=5)
+                if result.returncode == 0:
+                    for ip in result.stdout.strip().split():
+                        if ip and not (ip.startswith("127.") or ip.startswith("169.254.")):
+                            local_ips.append(ip)
+                if local_ips:
+                    logger.debug(f"Found local IPs using 'hostname -I' command: {local_ips}")
+                    return local_ips
+            except Exception as e:
+                logger.warning(f"Failed to get IPs using 'hostname -I' command: {e}")
+        
+        # 最后的备用方法
+        if not local_ips:
+            try:
+                # 使用socket.gethostbyname获取主机名对应的IP
+                hostname = socket.gethostname()
+                host_ips = socket.gethostbyname_ex(hostname)[2]
+                for ip in host_ips:
+                    if not (ip.startswith("127.") or ip.startswith("169.254.")):
+                        local_ips.append(ip)
+            except Exception as e:
+                logger.error(f"Error getting local IPs with socket: {str(e)}")
         
         return local_ips
     
-    def parse_config_virtual_ips(self) -> List[str]:
-        """从kepalived配置中解析虚拟IP地址（parse_config_vips的别名）
+    def parse_config_vips(self) -> List[str]:
+        """从配置中解析VIP地址（parse_config_virtual_ips的别名）
         
         Returns:
             List[str]: VIP地址列表
         """
-        return self.parse_config_vips()
+        return self.parse_config_virtual_ips()
