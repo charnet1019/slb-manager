@@ -122,56 +122,6 @@ class ConfigWatcher:
                 logger.debug("No cluster name provided, not reporting status")
                 return
             
-            # 检查etcd中是否有配置，如果有则应用配置
-            config_result = self.etcd_client.get(self.watch_key) if self.etcd_client else None
-            if config_result and config_result[0]:
-                config_data = config_result[0]
-                config_content = config_data.decode('utf-8')
-                
-                # 如果配置不为空，则写入配置文件并重启服务
-                if config_content.strip():
-                    # 写入配置文件
-                    if self.keepalived_manager.write_config(config_content):
-                        logger.debug("Configuration written to keepalived config file for status reporting")
-                        # 重启服务以应用配置
-                        if self.keepalived_manager.is_running():
-                            if self.keepalived_manager.restart_service():
-                                logger.debug("Keepalived service restarted with configuration for status reporting")
-                            else:
-                                logger.error("Failed to restart keepalived service with configuration for status reporting")
-                        else:
-                            logger.debug("Keepalived service is not running, no need to restart for status reporting")
-                    else:
-                        logger.error("Failed to write configuration to keepalived config file for status reporting")
-                else:
-                    # 配置为空，清空本地配置
-                    if self.keepalived_manager.write_config(""):
-                        logger.debug("Empty configuration written to keepalived config file for status reporting")
-                        # 重启服务以应用空配置
-                        if self.keepalived_manager.is_running():
-                            if self.keepalived_manager.restart_service():
-                                logger.debug("Keepalived service restarted with empty configuration for status reporting")
-                            else:
-                                logger.error("Failed to restart keepalived service with empty configuration for status reporting")
-                        else:
-                            logger.debug("Keepalived service is not running, no need to restart for status reporting")
-                    else:
-                        logger.error("Failed to write empty configuration to keepalived config file for status reporting")
-            else:
-                # etcd中没有配置，清空本地配置
-                if self.keepalived_manager.write_config(""):
-                    logger.debug("Empty configuration written to keepalived config file due to missing etcd key for status reporting")
-                    # 重启服务以应用空配置
-                    if self.keepalived_manager.is_running():
-                        if self.keepalived_manager.restart_service():
-                            logger.debug("Keepalived service restarted with empty configuration due to missing etcd key for status reporting")
-                        else:
-                            logger.error("Failed to restart keepalived service with empty configuration due to missing etcd key for status reporting")
-                    else:
-                        logger.debug("Keepalived service is not running, no need to restart for status reporting")
-                else:
-                    logger.error("Failed to write empty configuration to keepalived config file due to missing etcd key for status reporting")
-            
             # 检查节点是否有VIP地址
             has_vip = self.keepalived_manager.check_vip_presence()
             
