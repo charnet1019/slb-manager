@@ -213,6 +213,7 @@ import {
   ElTableColumn,
   ElTag,
   ElMessageBox,
+  ElMessage,
   ElRow,
   ElCol
 } from 'element-plus'
@@ -655,17 +656,63 @@ const saveKeepalivedConfig = async () => {
 const applyConfigToNode = async (clusterName: string, nodeName: string) => {
   try {
     await slbAPI.applySLBConfigToNode(clusterName, nodeName)
-    ElMessageBox.alert('配置已成功应用到节点，正在刷新数据...', '成功', {
+    
+    // 使用非阻塞式的消息提示
+    ElMessage({
+      message: '配置已成功应用到节点，正在刷新数据...',
       type: 'success',
-      confirmButtonText: '确定'
+      duration: 3000
     })
     
-    // 应用配置成功后等待一下再刷新，给agent时间处理配置并上报状态
-    setTimeout(async () => {
-      // 刷新集群列表以更新节点角色信息和RS状态
-      await fetchClusters()
-      console.log('数据刷新完成')
-    }, 2000) // 等待2秒
+    // 使用轮询机制确保获取到最新数据
+    let retryCount = 0
+    const maxRetries = 5 // 最多重试5次
+    const retryInterval = 3000 // 每3秒重试一次
+    
+    const pollForData = async () => {
+      try {
+        console.log(`第 ${retryCount + 1} 次尝试获取最新数据...`)
+        
+        // 刷新集群列表以更新节点角色信息和RS状态
+        await fetchClusters()
+        
+        // 检查是否获取到RS数据
+        const rsData = nodeRsStatus.value[`${clusterName}-${nodeName}`]
+        
+        if (rsData && rsData.length > 0) {
+          console.log('成功获取到RS数据，刷新完成')
+          ElMessage({
+            message: '数据刷新成功！',
+            type: 'success',
+            duration: 2000
+          })
+          return true
+        }
+        
+        retryCount++
+        if (retryCount < maxRetries) {
+          console.log(`暂无RS数据，${retryInterval/1000}秒后重试...`)
+          setTimeout(pollForData, retryInterval)
+        } else {
+          console.log('已达到最大重试次数，刷新结束')
+          ElMessage({
+            message: '数据刷新完成，如未显示RS信息请稍后手动刷新',
+            type: 'warning',
+            duration: 3000
+          })
+        }
+      } catch (error) {
+        console.error('刷新数据失败:', error)
+        retryCount++
+        if (retryCount < maxRetries) {
+          setTimeout(pollForData, retryInterval)
+        }
+      }
+    }
+    
+    // 延迟3秒后开始第一次轮询
+    setTimeout(pollForData, 3000)
+    
   } catch (error: any) {
     console.error('应用配置失败:', error)
     if (error.response) {
