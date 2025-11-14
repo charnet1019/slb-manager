@@ -16,7 +16,7 @@ CLUSTER_VERSIONS = f"{CLUSTERS_PREFIX}/{{cluster_name}}/versions"
 
 class Settings:
     # etcd配置
-    ETCD_HOST: str = os.getenv("ETCD_HOST", "172.22.239.202")
+    ETCD_HOST: str = os.getenv("ETCD_HOST", "172.17.120.219")
     ETCD_PORT: int = int(os.getenv("ETCD_PORT", 2379))
     
     # API配置
