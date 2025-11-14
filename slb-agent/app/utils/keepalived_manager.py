@@ -318,27 +318,38 @@ class KeepalivedManager:
         """
         vips = []
         try:
-            if not self.config_manager:
-                logger.warning("Config manager not available, cannot parse VIPs")
+            if not os.path.exists(self.config_path):
+                logger.debug(f"Keepalived config file not found: {self.config_path}")
                 return vips
                 
-            if os.path.exists(self.config_path):
-                # 检查配置文件是否为空
-                if os.path.getsize(self.config_path) == 0:
-                    logger.debug("Keepalived config file is empty, returning empty VIP list")
-                    return vips
-                    
-                result = self.config_manager.load_config(self.config_path)
-                if result and result.ok:
-                    # 从VRRP实例中提取VIP
-                    for instance_name in self.config_manager.vrrp_instances:
-                        vrrp_instance = self.config_manager.vrrp.get_vrrp_instance(instance_name)
-                        if vrrp_instance and hasattr(vrrp_instance, 'virtual_ipaddresses'):
-                            for vip in vrrp_instance.virtual_ipaddresses:
-                                if hasattr(vip, 'ip'):
-                                    vips.append(vip.ip)
-                                elif isinstance(vip, str):
-                                    vips.append(vip)
+            # 检查配置文件是否为空
+            if os.path.getsize(self.config_path) == 0:
+                logger.debug("Keepalived config file is empty, returning empty VIP list")
+                return vips
+            
+            # 优先使用keepalived-config库解析
+            if self.config_manager:
+                try:
+                    result = self.config_manager.load_config(self.config_path)
+                    if result and result.ok:
+                        # 从VRRP实例中提取VIP
+                        for instance_name in self.config_manager.vrrp_instances:
+                            vrrp_instance = self.config_manager.vrrp.get_vrrp_instance(instance_name)
+                            if vrrp_instance and hasattr(vrrp_instance, 'virtual_ipaddresses'):
+                                for vip in vrrp_instance.virtual_ipaddresses:
+                                    if hasattr(vip, 'ip'):
+                                        vips.append(vip.ip)
+                                    elif isinstance(vip, str):
+                                        vips.append(vip)
+                        if vips:
+                            return vips
+                except Exception as e:
+                    logger.warning(f"Error parsing VIPs with config_manager: {str(e)}")
+            
+            # 备用方案：使用文本解析
+            logger.debug("Using fallback text parsing for VIPs")
+            vips = self._parse_vips_from_text()
+            
         except Exception as e:
             logger.error(f"Error parsing VIPs from config: {str(e)}")
             import traceback
@@ -371,6 +382,72 @@ class KeepalivedManager:
             logger.error(f"Error parsing VRRP instances from config: {str(e)}")
         
         return instances
+    
+    def _parse_vips_from_text(self) -> List[str]:
+        """从配置文件中使用文本解析提取VIP地址（备用方案）
+        
+        Returns:
+            List[str]: VIP地址列表
+        """
+        vips = []
+        try:
+            with open(self.config_path, 'r') as f:
+                in_virtual_ipaddress_block = False
+                for line in f:
+                    line = line.strip()
+                    
+                    # 检测进入 virtual_ipaddress 块
+                    if 'virtual_ipaddress' in line and '{' in line:
+                        in_virtual_ipaddress_block = True
+                        continue
+                    
+                    # 检测离开 virtual_ipaddress 块
+                    if in_virtual_ipaddress_block and '}' in line:
+                        in_virtual_ipaddress_block = False
+                        continue
+                    
+                    # 在 virtual_ipaddress 块内提取IP地址
+                    if in_virtual_ipaddress_block:
+                        # 移除注释和多余空格
+                        if '#' in line:
+                            line = line.split('#')[0].strip()
+                        if line:
+                            # 提取IP地址（可能带CIDR或dev等参数）
+                            # 格式: 172.17.120.10 或 172.17.120.10/24 或 172.17.120.10 dev eth0
+                            parts = line.split()
+                            if parts:
+                                ip_part = parts[0]
+                                # 移除可能的CIDR后缀以进行验证
+                                ip_clean = ip_part.split('/')[0]
+                                # 简单的IP地址验证
+                                if self._is_valid_ip(ip_clean):
+                                    vips.append(ip_part)  # 保留完整格式（可能带/24）
+                                    logger.debug(f"Found VIP from text parsing: {ip_part}")
+        except Exception as e:
+            logger.error(f"Error parsing VIPs from text: {str(e)}")
+        
+        return vips
+    
+    def _is_valid_ip(self, ip: str) -> bool:
+        """简单的IP地址格式验证
+        
+        Args:
+            ip: IP地址字符串
+            
+        Returns:
+            bool: 是否是有效的IP地址格式
+        """
+        parts = ip.split('.')
+        if len(parts) != 4:
+            return False
+        try:
+            for part in parts:
+                num = int(part)
+                if num < 0 or num > 255:
+                    return False
+            return True
+        except ValueError:
+            return False
     
     def parse_config_virtual_ips(self) -> List[str]:
         """从配置文件中解析虚拟IP地址（通过keepalived-api）
