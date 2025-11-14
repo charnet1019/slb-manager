@@ -655,12 +655,17 @@ const saveKeepalivedConfig = async () => {
 const applyConfigToNode = async (clusterName: string, nodeName: string) => {
   try {
     await slbAPI.applySLBConfigToNode(clusterName, nodeName)
-    ElMessageBox.alert('配置已成功应用到节点', '成功', {
+    ElMessageBox.alert('配置已成功应用到节点，正在刷新数据...', '成功', {
       type: 'success',
       confirmButtonText: '确定'
     })
-    // 应用配置成功后自动刷新集群列表以更新节点角色信息
-    fetchClusters()
+    
+    // 应用配置成功后等待一下再刷新，给agent时间处理配置并上报状态
+    setTimeout(async () => {
+      // 刷新集群列表以更新节点角色信息和RS状态
+      await fetchClusters()
+      console.log('数据刷新完成')
+    }, 2000) // 等待2秒
   } catch (error: any) {
     console.error('应用配置失败:', error)
     if (error.response) {
