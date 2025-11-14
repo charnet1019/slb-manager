@@ -4,6 +4,7 @@ import sys
 import time
 import json
 import socket
+import threading
 import etcd3
 from etcd3.exceptions import ConnectionFailedError
 from app.core.config import settings, NODES_PREFIX, CLUSTERS_PREFIX
@@ -71,12 +72,18 @@ def register_node(etcd_client):
     # 检查节点是否已存在
     existing_node_data = etcd_client.get(node_key)[0]
     if existing_node_data:
-        # 节点已存在，检查状态
+        # 节点已存在，更新心跳时间和agent_running状态
         try:
             existing_node_info = json.loads(existing_node_data.decode('utf-8'))
+            existing_node_info["agent_running"] = True
+            existing_node_info["last_heartbeat"] = time.time()
+            etcd_client.put(node_key, json.dumps(existing_node_info))
+            
             status = existing_node_info.get("status", "unassigned")
             cluster = existing_node_info.get("cluster", "")
             is_watch = existing_node_info.get("is_watch", False)
+            
+            logger.info(f"Node {ip} heartbeat updated, status={status}, cluster={cluster}")
             
             # 如果节点已分配到集群且需要监听，则开始监听配置变化
             if status == "assigned" and cluster and is_watch:
@@ -86,7 +93,8 @@ def register_node(etcd_client):
                 logger.info(f"Node {ip} assigned to cluster {cluster} but is_watch is False")
                 return ip
             else:
-                logger.info(f"Node {ip} exists with status {status}, re-registering")
+                logger.info(f"Node {ip} exists with status {status}")
+                return ip
         except json.JSONDecodeError:
             logger.warning(f"Failed to parse existing node data for {node_key}, re-registering")
     
@@ -96,13 +104,47 @@ def register_node(etcd_client):
         "ip": ip,
         "status": "unassigned",
         "cluster": "",
-        "is_watch": False  # 添加is_watch字段，默认不监听
+        "is_watch": False,  # 添加is_watch字段，默认不监听
+        "agent_running": True,  # agent运行状态
+        "last_heartbeat": time.time()  # 心跳时间戳
     }
     
     # 注册到etcd
     etcd_client.put(node_key, json.dumps(node_info))
     logger.info(f"Node registered with IP: {ip}, hostname: {hostname}")
     return ip
+
+def update_node_heartbeat(etcd_client, node_ip, interval=30):
+    """
+    定期更新节点心跳
+    
+    Args:
+        etcd_client: etcd客户端
+        node_ip: 节点IP
+        interval: 心跳间隔（秒）
+    """
+    node_key = f"{NODES_PREFIX}/{node_ip}"
+    
+    while True:
+        try:
+            time.sleep(interval)
+            
+            # 获取当前节点信息
+            node_data = etcd_client.get(node_key)[0]
+            if node_data:
+                node_info = json.loads(node_data.decode('utf-8'))
+                # 更新心跳时间和agent_running状态
+                node_info["agent_running"] = True
+                node_info["last_heartbeat"] = time.time()
+                etcd_client.put(node_key, json.dumps(node_info))
+                logger.debug(f"Node {node_ip} heartbeat updated")
+            else:
+                logger.warning(f"Node {node_ip} not found in etcd, stopping heartbeat updates")
+                break
+        except Exception as e:
+            logger.error(f"Error updating node heartbeat: {str(e)}")
+            # 继续尝试，不中断心跳
+            continue
 
 def watch_node_assignment(etcd_client, node_ip):
     """
@@ -209,6 +251,7 @@ def main():
     
     consecutive_errors = 0
     max_consecutive_errors = 5
+    heartbeat_thread = None
     
     while True:
         try:
@@ -217,6 +260,16 @@ def main():
             
             # 注册节点
             node_ip = register_node(etcd_client)
+            
+            # 启动心跳线程（如果还没有启动）
+            if heartbeat_thread is None or not heartbeat_thread.is_alive():
+                heartbeat_thread = threading.Thread(
+                    target=update_node_heartbeat,
+                    args=(etcd_client, node_ip, 30),  # 30秒间隔
+                    daemon=True  # 设置为守护线程，主程序退出时自动退出
+                )
+                heartbeat_thread.start()
+                logger.info(f"Started heartbeat thread for node {node_ip}")
             
             # 监听节点分配
             logger.info("Waiting for node assignment to cluster...")
