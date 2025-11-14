@@ -43,7 +43,13 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="180" />
+        <el-table-column prop="status" label="状态" width="180">
+          <template #default="scope">
+            <el-tag :type="getNodeStatusType(scope.row)" size="small">
+              {{ getNodeStatusDisplay(scope.row) }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="操作">
           <template #default="scope">
             <el-button size="small" @click="viewNodeDetails(scope.row)">查看详情</el-button>
