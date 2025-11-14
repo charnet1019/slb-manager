@@ -58,44 +58,39 @@ class ConfigWatcher:
             logger.error(f"Failed to connect to etcd: {str(e)}")
             raise EtcdConnectionError(f"Failed to connect to etcd: {str(e)}")
     
-    def report_status(self):
-        """上报节点状态到etcd"""
-        current_time = time.time()
-        if current_time - self.last_status_report < self.status_reporting_interval:
-            return
+    def _collect_status_info(self) -> Optional[dict]:
+        """收集节点状态信息（提取公共逻辑）
         
+        Returns:
+            状态信息字典，如果节点不再属于集群则返回 None
+        """
         # 如果没有集群名称，则不上报状态
         if not self.cluster_name:
             logger.debug("No cluster name provided, not reporting status")
-            return
+            return None
             
         # 检查etcd客户端是否存在
         if not self.etcd_client:
             logger.warning("Etcd client not available, not reporting status")
-            return
+            return None
             
         try:
             # 检查节点是否仍然属于当前集群且需要监听
-            if self.cluster_name:
-                node_key = f"{NODES_PREFIX}/{self.node_name}"
-                node_result = self.etcd_client.get(node_key)
-                if node_result and node_result[0]:
-                    node_data = node_result[0]
-                    node_info = json.loads(node_data.decode('utf-8'))
-                    # 如果节点不再属于当前集群或不需要监听，则停止报告状态
-                    if node_info.get("cluster") != self.cluster_name or not node_info.get("is_watch", False):
-                        logger.info(f"Node no longer belongs to cluster {self.cluster_name} or is_watch is False, stopping status reporting")
-                        self.stop_watching()
-                        return
-                else:
-                    # 节点信息不存在，停止报告状态
-                    logger.info("Node data not found, stopping status reporting")
+            node_key = f"{NODES_PREFIX}/{self.node_name}"
+            node_result = self.etcd_client.get(node_key)
+            if node_result and node_result[0]:
+                node_data = node_result[0]
+                node_info = json.loads(node_data.decode('utf-8'))
+                # 如果节点不再属于当前集群或不需要监听，则停止报告状态
+                if node_info.get("cluster") != self.cluster_name or not node_info.get("is_watch", False):
+                    logger.info(f"Node no longer belongs to cluster {self.cluster_name} or is_watch is False, stopping status reporting")
                     self.stop_watching()
-                    return
+                    return None
             else:
-                # 如果集群名称为空，停止报告状态
-                logger.debug("No cluster name provided, not reporting status")
-                return
+                # 节点信息不存在，停止报告状态
+                logger.info("Node data not found, stopping status reporting")
+                self.stop_watching()
+                return None
             
             # 检查节点是否有VIP地址
             has_vip = self.keepalived_manager.check_vip_presence()
@@ -103,7 +98,7 @@ class ConfigWatcher:
             # 增加状态稳定性检查：如果当前状态与上次状态不同，缩短下次报告间隔
             if hasattr(self, '_last_has_vip') and self._last_has_vip != has_vip:
                 # 状态发生变化，下次报告应该更快
-                self.last_status_report = current_time - (self.status_reporting_interval * 0.7)
+                self.last_status_report = time.time() - (self.status_reporting_interval * 0.7)
                 logger.info(f"VIP status changed from {self._last_has_vip} to {has_vip}, accelerating next report")
             
             # 记录当前状态用于下次比较
@@ -112,15 +107,17 @@ class ConfigWatcher:
             # 收集状态信息
             real_server_status = self.keepalived_manager.get_real_server_status()
             
-            # 记录详细的统计信息获取情况
-            if real_server_status:
-                logger.info(f"Successfully retrieved {len(real_server_status)} real server status entries")
-                for i, rs in enumerate(real_server_status):
-                    has_stats = any(key.startswith(('service_', 'rs_')) for key in rs.keys())
-                    logger.info(f"RS {i+1}: IP={rs.get('ip')}, Port={rs.get('port')}, HasStats={has_stats}")
-            else:
-                logger.warning("No real server status entries retrieved")
+            # 使用 DEBUG 级别记录详细信息，避免过度记录
+            if logger.isEnabledFor(logging.DEBUG):
+                if real_server_status:
+                    logger.debug(f"Successfully retrieved {len(real_server_status)} real server status entries")
+                    for i, rs in enumerate(real_server_status):
+                        has_stats = any(key.startswith(('service_', 'rs_')) for key in rs.keys())
+                        logger.debug(f"RS {i+1}: IP={rs.get('ip')}, Port={rs.get('port')}, HasStats={has_stats}")
+                else:
+                    logger.debug("No real server status entries retrieved")
             
+            current_time = time.time()
             status_info = {
                 "timestamp": current_time,
                 "node_name": self.node_name,
@@ -134,16 +131,28 @@ class ConfigWatcher:
                 "config_real_servers": self.keepalived_manager.parse_config_real_servers()
             }
             
-            # 上报到etcd
-            if self.etcd_client and self.status_key:
-                self.etcd_client.put(self.status_key, json.dumps(status_info))
-                logger.debug(f"Status reported to {self.status_key}")
-            self.last_status_report = current_time
+            return status_info
             
         except Exception as e:
-            logger.error(f"Failed to report status: {str(e)}")
+            logger.error(f"Failed to collect status info: {str(e)}")
             import traceback
             logger.error(f"Traceback: {traceback.format_exc()}")
+            return None
+    
+    def report_status(self):
+        """上报节点状态到etcd（带节流机制）"""
+        current_time = time.time()
+        if current_time - self.last_status_report < self.status_reporting_interval:
+            return
+        
+        status_info = self._collect_status_info()
+        if status_info and self.etcd_client and self.status_key:
+            try:
+                self.etcd_client.put(self.status_key, json.dumps(status_info))
+                logger.debug(f"Status reported to {self.status_key}")
+                self.last_status_report = current_time
+            except Exception as e:
+                logger.error(f"Failed to put status to etcd: {str(e)}")
     
     def _status_reporting_worker(self):
         """状态报告工作线程"""
@@ -230,88 +239,21 @@ class ConfigWatcher:
         """强制上报节点状态到etcd，不考虑时间间隔限制"""
         logger.info("Forcing status report")
         
-        # 如果没有集群名称，则不上报状态
-        if not self.cluster_name:
-            logger.debug("No cluster name provided, not reporting status")
-            return
-            
-        # 检查etcd客户端是否存在
-        if not self.etcd_client:
-            logger.warning("Etcd client not available, not reporting status")
-            return
-            
-        try:
-            # 检查节点是否仍然属于当前集群且需要监听
-            if self.cluster_name:
-                node_key = f"{NODES_PREFIX}/{self.node_name}"
-                node_result = self.etcd_client.get(node_key)
-                if node_result and node_result[0]:
-                    node_data = node_result[0]
-                    node_info = json.loads(node_data.decode('utf-8'))
-                    # 如果节点不再属于当前集群或不需要监听，则停止报告状态
-                    if node_info.get("cluster") != self.cluster_name or not node_info.get("is_watch", False):
-                        logger.info(f"Node no longer belongs to cluster {self.cluster_name} or is_watch is False, stopping status reporting")
-                        self.stop_watching()
-                        return
-                else:
-                    # 节点信息不存在，停止报告状态
-                    logger.info("Node data not found, stopping status reporting")
-                    self.stop_watching()
-                    return
-            else:
-                # 如果集群名称为空，停止报告状态
-                logger.debug("No cluster name provided, not reporting status")
-                return
-            
-            # 检查节点是否有VIP地址
-            has_vip = self.keepalived_manager.check_vip_presence()
-            
-            # 记录当前状态用于下次比较
-            self._last_has_vip = has_vip
-            
-            # 收集状态信息
-            real_server_status = self.keepalived_manager.get_real_server_status()
-            
-            # 记录详细的统计信息获取情况
-            if real_server_status:
-                logger.info(f"Successfully retrieved {len(real_server_status)} real server status entries")
-                for i, rs in enumerate(real_server_status):
-                    has_stats = any(key.startswith(('service_', 'rs_')) for key in rs.keys())
-                    logger.info(f"RS {i+1}: IP={rs.get('ip')}, Port={rs.get('port')}, HasStats={has_stats}")
-            else:
-                logger.warning("No real server status entries retrieved")
-            
-            current_time = time.time()
-            status_info = {
-                "timestamp": current_time,
-                "node_name": self.node_name,
-                "cluster_name": self.cluster_name,
-                "agent_running": True,  # agent运行状态
-                "keepalived_running": self.keepalived_manager.is_running(),
-                "has_vip": has_vip,  # 添加VIP状态
-                "vrrp_status": self.keepalived_manager.get_vrrp_status(),
-                "real_server_status": real_server_status,
-                "config_vrrp_instances": self.keepalived_manager.parse_config_vrrp_instances(),
-                "config_real_servers": self.keepalived_manager.parse_config_real_servers()
-            }
-            
-            # 上报到etcd
-            if self.etcd_client and self.status_key:
+        status_info = self._collect_status_info()
+        if status_info and self.etcd_client and self.status_key:
+            try:
                 self.etcd_client.put(self.status_key, json.dumps(status_info))
-                logger.info(f"Status reported to {self.status_key}: has_vip={has_vip}, keepalived_running={self.keepalived_manager.is_running()}")
+                logger.info(f"Status forcefully reported to {self.status_key}: has_vip={status_info['has_vip']}, keepalived_running={status_info['keepalived_running']}")
                 # 添加详细的VIP状态信息到日志
                 local_ips = self.keepalived_manager.get_all_local_ips()
                 config_vips = self.keepalived_manager.parse_config_virtual_ips()
                 logger.info(f"VIP check details - Local IPs: {local_ips}, Config VIPs: {config_vips}")
                 # 确保状态报告成功后更新最后报告时间
-                self.last_status_report = current_time
-            else:
-                logger.warning("Etcd client or status key not available for status reporting")
-            
-        except Exception as e:
-            logger.error(f"Failed to force report status: {str(e)}")
-            import traceback
-            logger.error(f"Traceback: {traceback.format_exc()}")
+                self.last_status_report = time.time()
+            except Exception as e:
+                logger.error(f"Failed to put status to etcd: {str(e)}")
+        else:
+            logger.warning("Etcd client or status key not available for status reporting")
 
     def initialize_watching(self):
         """
