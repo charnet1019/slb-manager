@@ -541,10 +541,45 @@ const addNode = async () => {
 // 删除节点
 const deleteNode = async (clusterName: string, nodeName: string) => {
   try {
-    await nodeAPI.deleteNode(clusterName, nodeName)
-    fetchClusters() // 刷新集群列表
-  } catch (error) {
+    // 查找节点信息以显示更友好的提示
+    const cluster = clusters.value.find((c: any) => c.name === clusterName)
+    const node = cluster?.nodes.find((n: any) => n.name === nodeName)
+    const nodeDisplay = node?.hostname ? `${node.hostname} (${nodeName})` : nodeName
+    
+    ElMessageBox.confirm(
+      `确定要从集群 "${clusterName}" 中删除节点 "${nodeDisplay}" 吗？删除后该节点将变为未分配状态。`,
+      '确认删除节点',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning',
+      }
+    )
+    .then(async () => {
+      await nodeAPI.deleteNode(clusterName, nodeName)
+      ElMessage({
+        message: '节点删除成功',
+        type: 'success',
+        duration: 2000
+      })
+      fetchClusters() // 刷新集群列表
+    })
+    .catch(() => {
+      // 用户取消删除
+    })
+  } catch (error: any) {
     console.error('删除节点失败:', error)
+    if (error.response) {
+      ElMessageBox.alert(`删除节点失败: ${error.response.data.detail || error.message}`, '删除失败', {
+        type: 'error',
+        confirmButtonText: '确定'
+      })
+    } else {
+      ElMessageBox.alert('删除节点失败，请重试', '删除失败', {
+        type: 'error',
+        confirmButtonText: '确定'
+      })
+    }
   }
 }
 
