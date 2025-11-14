@@ -217,7 +217,31 @@ const fetchNodes = async () => {
     
     // 分离已分配和未分配的节点
     unassignedNodes.value = allNodes.filter((node: any) => !node.cluster)
-    assignedNodes.value = allNodes.filter((node: any) => node.cluster)
+    const assigned = allNodes.filter((node: any) => node.cluster)
+    
+    // 为已分配节点获取agent_running状态
+    const assignedWithStatus = await Promise.all(
+      assigned.map(async (node: any) => {
+        try {
+          const statusResponse = await nodeAPI.getNodeStatus(node.cluster, node.name || node.ip)
+          const statusData = statusResponse.data
+          return {
+            ...node,
+            agent_running: statusData?.agent_running || false,
+            last_update: statusData?.timestamp
+          }
+        } catch (error) {
+          console.warn(`无法获取节点 ${node.name || node.ip} 的状态:`, error)
+          return {
+            ...node,
+            agent_running: false,
+            last_update: null
+          }
+        }
+      })
+    )
+    
+    assignedNodes.value = assignedWithStatus
   } catch (error) {
     console.error('获取节点列表失败:', error)
   }
@@ -313,21 +337,22 @@ const getRsStatusDisplay = (state: string) => {
 
 // 获取节点状态标签类型（基于agent运行状态）
 const getNodeStatusType = (node: any) => {
-  // 对于未分配节点，直接显示为 info
+  // 对于未分配节点，显示为 warning（黄色）
   if (!node.cluster) {
-    return 'info'
+    return 'warning'
   }
-  // 对于已分配节点，检查 agent_running 状态
-  // 需要从 nodeStatus 中获取，这里先简单处理
-  return 'info'
+  // 对于已分配节点，根据 agent_running 状态决定
+  return node.agent_running ? 'success' : 'danger'
 }
 
 // 获取节点状态显示文本
 const getNodeStatusDisplay = (node: any) => {
+  // 对于未分配节点，显示为离线
   if (!node.cluster) {
-    return '未分配'
+    return '离线'
   }
-  return node.status || '未知'
+  // 对于已分配节点，根据 agent_running 显示
+  return node.agent_running ? '在线' : '离线'
 }
 
 // 删除节点
