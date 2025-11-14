@@ -342,21 +342,19 @@ const getRsStatusDisplay = (state: string) => {
 
 // 获取节点状态标签类型（基于agent运行状态）
 const getNodeStatusType = (node: any) => {
-  // 对于未分配节点，显示为 warning（黄色）
-  if (!node.cluster) {
-    return 'warning'
+  // 根据 agent_running 状态决定颜色
+  if (node.agent_running) {
+    return 'success'  // 在线：绿色
+  } else if (!node.cluster) {
+    return 'warning'  // 未分配且离线：黄色
+  } else {
+    return 'danger'   // 已分配但离线：红色
   }
-  // 对于已分配节点，根据 agent_running 状态决定
-  return node.agent_running ? 'success' : 'danger'
 }
 
 // 获取节点状态显示文本
 const getNodeStatusDisplay = (node: any) => {
-  // 对于未分配节点，显示为离线
-  if (!node.cluster) {
-    return '离线'
-  }
-  // 对于已分配节点，根据 agent_running 显示
+  // 根据 agent_running 显示在线/离线状态
   return node.agent_running ? '在线' : '离线'
 }
 

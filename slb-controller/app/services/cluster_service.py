@@ -368,7 +368,9 @@ class ClusterService:
                     "status": node_data.get('status', 'unassigned'),
                     "cluster": cluster_name,
                     "role": role,  # 使用正确的角色信息
-                    "isLeader": is_leader  # 添加isLeader字段
+                    "isLeader": is_leader,  # 添加isLeader字段
+                    "agent_running": node_data.get('agent_running', False),  # 添加agent_running字段
+                    "last_heartbeat": node_data.get('last_heartbeat')  # 添加last_heartbeat字段
                 }
                 nodes.append(node_info)
                 
