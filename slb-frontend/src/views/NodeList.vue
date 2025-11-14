@@ -5,7 +5,7 @@
       <h4>未分配节点</h4>
       <el-table :data="unassignedNodes" style="width: 100%">
         <el-table-column prop="hostname" label="主机名" width="180" />
-        <el-table-column prop="ip" label="IP地址" width="180" />
+        <el-table-column prop="ip" label="IP" width="180" />
         <el-table-column prop="status" label="状态" width="180">
           <template #default="scope">
             <el-tag :type="getNodeStatusType(scope.row)" size="small">
@@ -27,7 +27,7 @@
       <h4>已分配节点</h4>
       <el-table :data="assignedNodes" style="width: 100%">
         <el-table-column prop="hostname" label="主机名" width="180" />
-        <el-table-column prop="ip" label="IP地址" width="180" />
+        <el-table-column prop="ip" label="IP" width="180" />
         <el-table-column prop="cluster" label="所属集群" width="180" />
         <el-table-column prop="role" label="角色" width="120">
           <template #default="scope">
@@ -69,7 +69,7 @@
               <el-form-item label="主机名:">
                 <span>{{ selectedNode.hostname }}</span>
               </el-form-item>
-              <el-form-item label="IP地址:">
+              <el-form-item label="IP:">
                 <span>{{ selectedNode.ip }}</span>
               </el-form-item>
               <el-form-item label="状态:">
@@ -98,7 +98,7 @@
             </div>
             <div v-if="nodeStatus && nodeStatus.real_server_status && nodeStatus.real_server_status.length > 0">
               <el-table :data="nodeStatus.real_server_status" style="width: 100%" max-height="400">
-                <el-table-column prop="vip" label="VIP地址" width="150" />
+                <el-table-column prop="vip" label="VIP" width="150" />
                 <el-table-column prop="vip_port" label="VIP端口" width="100" />
                 <el-table-column prop="ip" label="真实服务器IP" width="150" />
                 <el-table-column prop="port" label="真实服务器端口" width="120" />
@@ -135,7 +135,7 @@
             </div>
             <div v-if="nodeStatus && nodeStatus.real_server_status && nodeStatus.real_server_status.length > 0">
               <el-table :data="nodeStatus.real_server_status" style="width: 100%" max-height="400">
-                <el-table-column prop="vip" label="VIP地址" width="150" />
+                <el-table-column prop="vip" label="VIP" width="150" />
                 <el-table-column prop="vip_port" label="VIP端口" width="100" />
                 <el-table-column prop="ip" label="真实服务器IP" width="150" />
                 <el-table-column prop="port" label="真实服务器端口" width="120" />
