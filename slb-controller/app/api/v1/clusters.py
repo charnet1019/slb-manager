@@ -3,13 +3,10 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from typing import List, Optional, Union
 import etcd3
-import json
-import logging
 
 from app.schemas.slb import ClusterInfo, NodeInfo, RealServer
 from app.services.cluster_service import ClusterService
 from app.core.config import CLUSTERS_PREFIX, NODES_PREFIX, CLUSTER_NODES, CLUSTER_RS, CLUSTER_CONFIG, settings
-from app.utils.keepalived_generator import generate_keepalived_config
 
 # 配置日志
 logger = logging.getLogger(__name__)

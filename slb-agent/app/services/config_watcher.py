@@ -6,35 +6,10 @@ from typing import Optional, Callable
 from app.core.config import settings, CLUSTER_CONFIG, CLUSTER_NODES, NODES_PREFIX
 from app.core.exceptions import EtcdConnectionError
 from app.utils.keepalived_manager import KeepalivedManager
+from app.utils.network_utils import get_local_ip
 import socket
 import threading
 import os
-
-try:
-    import psutil
-
-    def get_local_ip():
-        """获取本地IP地址"""
-        for interface, addrs in psutil.net_if_addrs().items():
-            for addr in addrs:
-                if addr.family == socket.AF_INET:
-                    ip = addr.address
-                    if not (ip.startswith("127.") or ip.startswith("169.254.")):
-                        return ip
-        return None
-except ImportError:
-    import subprocess
-
-    def get_local_ip():
-        """获取本地IP地址"""
-        result = subprocess.run(["ip", "-4", "addr", "show"], capture_output=True, text=True)
-        for line in result.stdout.splitlines():
-            line = line.strip()
-            if line.startswith("inet "):
-                ip = line.split()[1].split("/")[0]
-                if not (ip.startswith("127.") or ip.startswith("169.254.")):
-                    return ip
-        return None
 
 logger = logging.getLogger(__name__)
 

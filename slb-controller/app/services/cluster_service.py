@@ -442,11 +442,3 @@ class ClusterService:
         message = f"Node {node_name} assigned to cluster {cluster_name}"
         logger.info(message)
         return {"message": message}
-        
-        message = f"Node {node_name} assigned to cluster {cluster_name}"
-        logger.info(message)
-        return {"message": message}
-        
-        message = f"Node {node_name} assigned to cluster {cluster_name}"
-        logger.info(message)
-        return {"message": message}

@@ -10,6 +10,7 @@ from etcd3.exceptions import ConnectionFailedError
 from app.core.config import settings, NODES_PREFIX, CLUSTERS_PREFIX
 from app.services.config_watcher import ConfigWatcher
 from app.core.exceptions import SLBAgentError, EtcdConnectionError
+from app.utils.network_utils import get_local_ip
 
 # 配置日志
 logging.basicConfig(
@@ -22,32 +23,6 @@ def signal_handler(sig, frame):
     """信号处理器，用于优雅关闭"""
     logger.info("Received signal %s, shutting down...", sig)
     sys.exit(0)
-
-try:
-    import psutil
-
-    def get_local_ip():
-        """获取本地IP地址"""
-        for interface, addrs in psutil.net_if_addrs().items():
-            for addr in addrs:
-                if addr.family == socket.AF_INET:
-                    ip = addr.address
-                    if not (ip.startswith("127.") or ip.startswith("169.254.")):
-                        return ip
-        return None
-except ImportError:
-    import subprocess
-
-    def get_local_ip():
-        """获取本地IP地址"""
-        result = subprocess.run(["ip", "-4", "addr", "show"], capture_output=True, text=True)
-        for line in result.stdout.splitlines():
-            line = line.strip()
-            if line.startswith("inet "):
-                ip = line.split()[1].split("/")[0]
-                if not (ip.startswith("127.") or ip.startswith("169.254.")):
-                    return ip
-        return None
 
 def register_node(etcd_client):
     """
