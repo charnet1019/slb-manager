@@ -11,6 +11,7 @@ from app.core.config import settings, NODES_PREFIX, CLUSTERS_PREFIX
 from app.services.config_watcher import ConfigWatcher
 from app.core.exceptions import SLBAgentError, EtcdConnectionError
 from app.utils.network_utils import get_local_ip
+from app.core.etcd_client import get_etcd_client, EtcdClientSingleton
 
 # 配置日志
 logging.basicConfig(
@@ -22,6 +23,8 @@ logger = logging.getLogger(__name__)
 def signal_handler(sig, frame):
     """信号处理器，用于优雅关闭"""
     logger.info("Received signal %s, shutting down...", sig)
+    # 关闭 etcd 客户端
+    EtcdClientSingleton.close()
     sys.exit(0)
 
 def register_node(etcd_client):
@@ -224,15 +227,21 @@ def main():
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
     
+    # 初始化 etcd 客户端单例
+    logger.info("Initializing etcd client singleton...")
+    try:
+        etcd_client = get_etcd_client()
+        logger.info("Etcd client singleton initialized successfully")
+    except Exception as e:
+        logger.error(f"Failed to initialize etcd client: {e}")
+        sys.exit(1)
+    
     consecutive_errors = 0
     max_consecutive_errors = 5
     heartbeat_thread = None
     
     while True:
         try:
-            # 创建etcd客户端
-            etcd_client = etcd3.client(host=settings.ETCD_HOST, port=settings.ETCD_PORT)
-            
             # 注册节点
             node_ip = register_node(etcd_client)
             
@@ -285,6 +294,7 @@ def main():
             logger.error(f"SLB Agent error ({consecutive_errors}/{max_consecutive_errors}): {str(e)}")
             if consecutive_errors >= max_consecutive_errors:
                 logger.error("Too many consecutive errors, shutting down...")
+                EtcdClientSingleton.close()
                 sys.exit(1)
             time.sleep(5)  # 等待5秒后重试
         except ConnectionFailedError as e:
@@ -292,6 +302,7 @@ def main():
             logger.error(f"ETCD connection failed ({consecutive_errors}/{max_consecutive_errors}): {str(e)}")
             if consecutive_errors >= max_consecutive_errors:
                 logger.error("Too many consecutive errors, shutting down...")
+                EtcdClientSingleton.close()
                 sys.exit(1)
             time.sleep(5)  # 等待5秒后重试
         except Exception as e:
@@ -299,6 +310,7 @@ def main():
             logger.error(f"Unexpected error ({consecutive_errors}/{max_consecutive_errors}): {str(e)}", exc_info=True)
             if consecutive_errors >= max_consecutive_errors:
                 logger.error("Too many consecutive errors, shutting down...")
+                EtcdClientSingleton.close()
                 sys.exit(1)
             time.sleep(5)  # 等待5秒后重试
 

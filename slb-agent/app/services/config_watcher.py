@@ -7,6 +7,7 @@ from app.core.config import settings, CLUSTER_CONFIG, CLUSTER_NODES, NODES_PREFI
 from app.core.exceptions import EtcdConnectionError
 from app.utils.keepalived_manager import KeepalivedManager
 from app.utils.network_utils import get_local_ip
+from app.core.etcd_client import get_etcd_client
 import socket
 import threading
 import os
@@ -40,23 +41,18 @@ class ConfigWatcher:
     
     def connect_etcd(self) -> bool:
         """
-        连接到etcd服务器
+        连接到etcd服务器（使用单例）
         
         Returns:
             bool: 是否连接成功
         """
         try:
-            self.etcd_client = etcd3.client(
-                host=settings.ETCD_HOST,
-                port=settings.ETCD_PORT
-            )
-            # 测试连接
-            self.etcd_client.status()
-            logger.info(f"Connected to etcd at {settings.ETCD_HOST}:{settings.ETCD_PORT}")
+            self.etcd_client = get_etcd_client()
+            logger.info(f"Using etcd client singleton at {settings.ETCD_HOST}:{settings.ETCD_PORT}")
             return True
         except Exception as e:
-            logger.error(f"Failed to connect to etcd: {str(e)}")
-            raise EtcdConnectionError(f"Failed to connect to etcd: {str(e)}")
+            logger.error(f"Failed to get etcd client: {str(e)}")
+            raise EtcdConnectionError(f"Failed to get etcd client: {str(e)}")
     
     def _collect_status_info(self) -> Optional[dict]:
         """收集节点状态信息（提取公共逻辑）
