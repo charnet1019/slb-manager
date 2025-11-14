@@ -6,10 +6,17 @@
       <el-table :data="unassignedNodes" style="width: 100%">
         <el-table-column prop="hostname" label="主机名" width="180" />
         <el-table-column prop="ip" label="IP地址" width="180" />
-        <el-table-column prop="status" label="状态" width="180" />
-        <el-table-column label="操作">
+        <el-table-column prop="status" label="状态" width="180">
+          <template #default="scope">
+            <el-tag :type="getNodeStatusType(scope.row)" size="small">
+              {{ getNodeStatusDisplay(scope.row) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="200">
           <template #default="scope">
             <el-button size="small" @click="viewNodeDetails(scope.row)">查看详情</el-button>
+            <el-button size="small" type="danger" @click="deleteNode(scope.row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -182,7 +189,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElTable, ElTableColumn, ElButton, ElDialog, ElForm, ElFormItem, ElTabs, ElTabPane, ElTag, ElAlert } from 'element-plus'
+import { ElTable, ElTableColumn, ElButton, ElDialog, ElForm, ElFormItem, ElTabs, ElTabPane, ElTag, ElAlert, ElMessageBox, ElMessage } from 'element-plus'
 import { nodeAPI } from '../services/api'
 
 const router = useRouter()
@@ -301,6 +308,55 @@ const getRsStatusDisplay = (state: string) => {
       return '异常'
     default:
       return state
+  }
+}
+
+// 获取节点状态标签类型（基于agent运行状态）
+const getNodeStatusType = (node: any) => {
+  // 对于未分配节点，直接显示为 info
+  if (!node.cluster) {
+    return 'info'
+  }
+  // 对于已分配节点，检查 agent_running 状态
+  // 需要从 nodeStatus 中获取，这里先简单处理
+  return 'info'
+}
+
+// 获取节点状态显示文本
+const getNodeStatusDisplay = (node: any) => {
+  if (!node.cluster) {
+    return '未分配'
+  }
+  return node.status || '未知'
+}
+
+// 删除节点
+const deleteNode = async (node: any) => {
+  try {
+    // 确认删除
+    await ElMessageBox.confirm(
+      `确定要删除节点 "${node.hostname} (${node.ip})" 吗？`,
+      '确认删除',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning',
+      }
+    )
+    
+    // 执行删除
+    await nodeAPI.deleteUnassignedNode(node.ip)
+    
+    // 提示成功
+    ElMessage.success('节点删除成功')
+    
+    // 刷新节点列表
+    fetchNodes()
+  } catch (error: any) {
+    if (error !== 'cancel') {
+      console.error('删除节点失败:', error)
+      ElMessage.error(`删除节点失败: ${error.response?.data?.detail || error.message}`)
+    }
   }
 }
 

@@ -150,6 +150,7 @@ class ConfigWatcher:
                 "timestamp": current_time,
                 "node_name": self.node_name,
                 "cluster_name": self.cluster_name,
+                "agent_running": True,  # agent运行状态
                 "keepalived_running": self.keepalived_manager.is_running(),
                 "has_vip": has_vip,  # 添加VIP状态
                 "vrrp_status": self.keepalived_manager.get_vrrp_status(),
@@ -310,6 +311,7 @@ class ConfigWatcher:
                 "timestamp": current_time,
                 "node_name": self.node_name,
                 "cluster_name": self.cluster_name,
+                "agent_running": True,  # agent运行状态
                 "keepalived_running": self.keepalived_manager.is_running(),
                 "has_vip": has_vip,  # 添加VIP状态
                 "vrrp_status": self.keepalived_manager.get_vrrp_status(),

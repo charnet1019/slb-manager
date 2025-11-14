@@ -56,8 +56,11 @@ export const nodeAPI = {
   // 更新节点信息
   updateNode: (clusterName: string, nodeName: string, nodeData: any) => apiClient.put(`/clusters/${clusterName}/nodes/${nodeName}`, nodeData),
   
-  // 删除节点
+  // 删除节点（从集群中删除）
   deleteNode: (clusterName: string, nodeName: string) => apiClient.delete(`/clusters/${clusterName}/nodes/${nodeName}`),
+  
+  // 删除未分配节点
+  deleteUnassignedNode: (nodeName: string) => apiClient.delete(`/nodes/${nodeName}`),
   
   // 获取节点状态
   getNodeStatus: (clusterName: string, nodeName: string) => apiClient.get(`/clusters/${clusterName}/nodes/${nodeName}/status`),

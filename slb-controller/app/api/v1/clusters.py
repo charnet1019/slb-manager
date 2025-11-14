@@ -449,3 +449,33 @@ def assign_node_to_cluster(cluster_name: str, node_name: str, role: str = "backu
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@router.delete("/nodes/{node_name}")
+def delete_unassigned_node(node_name: str, etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)):
+    """
+    删除未分配的节点
+    """
+    try:
+        # 检查节点是否存在
+        node_key = f"{NODES_PREFIX}/{node_name}"
+        node_data = etcd_client.get(node_key)[0]
+        if not node_data:
+            raise HTTPException(status_code=404, detail=f"Node {node_name} not found")
+        
+        # 解析节点信息
+        node_info = json.loads(node_data.decode())
+        
+        # 检查节点是否已分配到集群
+        if node_info.get("cluster"):
+            raise HTTPException(status_code=400, detail=f"Node {node_name} is assigned to cluster {node_info.get('cluster')}. Please remove it from the cluster first.")
+        
+        # 删除节点
+        etcd_client.delete(node_key)
+        logger.info(f"Deleted unassigned node: {node_name}")
+        
+        return {"message": f"Node {node_name} deleted successfully"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting node {node_name}: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
