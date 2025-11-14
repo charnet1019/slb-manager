@@ -584,14 +584,18 @@ class KeepalivedManager:
                                             if not rs_ip or not rs_port:
                                                 continue
                                             
+                                            # 判断RS状态：根据权重判断，权重>0为UP，权重=0为DOWN
+                                            weight = dest.get('IPVS_DEST_ATTR_WEIGHT', 1)
+                                            rs_state = 'UP' if weight > 0 else 'DOWN'
+                                            
                                             # 基本信息
                                             rs_info = {
                                                 'vip': vip,
                                                 'vip_port': vip_port,
                                                 'ip': rs_ip,
                                                 'port': rs_port,
-                                                'weight': dest.get('IPVS_DEST_ATTR_WEIGHT', 1),
-                                                'state': 'active',
+                                                'weight': weight,
+                                                'state': rs_state,
                                                 'active_conns': dest.get('IPVS_DEST_ATTR_ACTIVE_CONNS', 0),
                                                 'inact_conns': dest.get('IPVS_DEST_ATTR_INACT_CONNS', 0),
                                                 'persist_conns': dest.get('IPVS_DEST_ATTR_PERSIST_CONNS', 0),
@@ -719,13 +723,17 @@ class KeepalivedManager:
                             rs_info_str = parts[1]
                             rs_parts = rs_info_str.split(':')
                             if len(rs_parts) == 2:
+                                # 默认权重为1，状态为UP
+                                weight = 1
+                                state = 'UP'
+                                
                                 rs_info = {
                                     'vip': current_vip,
                                     'vip_port': current_vip_port,
                                     'ip': rs_parts[0],
                                     'port': int(rs_parts[1]),
-                                    'weight': 1,
-                                    'state': 'active',
+                                    'weight': weight,
+                                    'state': state,
                                 }
                                 # 如果有统计信息，添加它们
                                 if len(parts) >= 6:

@@ -92,8 +92,8 @@
                 <el-table-column prop="weight" label="权重" width="80" />
                 <el-table-column prop="state" label="状态" width="100">
                   <template #default="scope">
-                    <el-tag :type="scope.row.state === 'UP' ? 'success' : 'danger'">
-                      {{ scope.row.state }}
+                    <el-tag :type="getRsStatusType(scope.row.state)" size="small">
+                      {{ getRsStatusDisplay(scope.row.state) }}
                     </el-tag>
                   </template>
                 </el-table-column>
@@ -278,6 +278,30 @@ const formatBytes = (bytes: string) => {
   const i = Math.floor(Math.log(bytesNum) / Math.log(k))
   
   return parseFloat((bytesNum / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
+}
+
+// 获取RS状态标签类型
+const getRsStatusType = (state: string) => {
+  switch (state) {
+    case 'UP':
+      return 'success'
+    case 'DOWN':
+      return 'danger'
+    default:
+      return 'info'
+  }
+}
+
+// 获取RS状态显示文本
+const getRsStatusDisplay = (state: string) => {
+  switch (state) {
+    case 'UP':
+      return '正常'
+    case 'DOWN':
+      return '异常'
+    default:
+      return state
+  }
 }
 
 // 组件挂载时获取节点数据

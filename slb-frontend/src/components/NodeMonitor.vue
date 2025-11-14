@@ -31,8 +31,8 @@
               <el-table-column prop="weight" label="权重" width="80" />
               <el-table-column prop="state" label="状态" width="100">
                 <template #default="scope">
-                  <el-tag :type="scope.row.state === 'UP' ? 'success' : 'danger'">
-                    {{ scope.row.state }}
+                  <el-tag :type="getRsStatusType(scope.row.state)" size="small">
+                    {{ getRsStatusDisplay(scope.row.state) }}
                   </el-tag>
                 </template>
               </el-table-column>
@@ -196,7 +196,7 @@ const formatTime = (timestamp: number) => {
   return new Date(timestamp * 1000).toLocaleString('zh-CN')
 }
 
-// 格式化VRRP状态
+// 格式VRRP状态
 const formatVrrpStatus = () => {
   if (!nodeStatus.value || !nodeStatus.value.vrrp_status) return []
   
@@ -204,6 +204,30 @@ const formatVrrpStatus = () => {
     instance,
     status: status as string
   }))
+}
+
+// 获取RS状态标签类型
+const getRsStatusType = (state: string) => {
+  switch (state) {
+    case 'UP':
+      return 'success'
+    case 'DOWN':
+      return 'danger'
+    default:
+      return 'info'
+  }
+}
+
+// 获取RS状态显示文本
+const getRsStatusDisplay = (state: string) => {
+  switch (state) {
+    case 'UP':
+      return '正常'
+    case 'DOWN':
+      return '异常'
+    default:
+      return state
+  }
 }
 
 // 组件挂载时开始定时刷新
