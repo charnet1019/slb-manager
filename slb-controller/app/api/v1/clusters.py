@@ -7,15 +7,12 @@ import etcd3
 from app.schemas.slb import ClusterInfo, NodeInfo, RealServer
 from app.services.cluster_service import ClusterService
 from app.core.config import CLUSTERS_PREFIX, NODES_PREFIX, CLUSTER_NODES, CLUSTER_RS, CLUSTER_CONFIG, settings
+from app.core.etcd_client import get_etcd_client
 
 # 配置日志
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-def get_etcd_client():
-    """获取etcd客户端实例"""
-    return etcd3.client(host=settings.ETCD_HOST, port=settings.ETCD_PORT)
 
 def get_cluster_service(etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)):
     """获取集群服务实例"""

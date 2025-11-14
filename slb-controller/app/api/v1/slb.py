@@ -6,12 +6,9 @@ from app.services.slb_service import SLBService
 from app.services.cluster_service import ClusterService
 from app.schemas.slb import SLBConfig
 from app.core.config import settings
+from app.core.etcd_client import get_etcd_client
 
 router = APIRouter()
-
-def get_etcd_client():
-    """获取etcd客户端实例"""
-    return etcd3.client(host=settings.ETCD_HOST, port=settings.ETCD_PORT)
 
 def get_slb_service(etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)):
     """获取SLB服务实例"""

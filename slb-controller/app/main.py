@@ -1,9 +1,33 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
 from app.api.v1 import clusters, slb, health
 from app.core.config import settings
+from app.core.etcd_client import EtcdClientSingleton
+import logging
 
-app = FastAPI(title=settings.PROJECT_NAME)
+logger = logging.getLogger(__name__)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """应用生命周期管理"""
+    # 启动时初始化 etcd 客户端
+    logger.info("Initializing etcd client...")
+    try:
+        EtcdClientSingleton.get_client()
+        logger.info("Etcd client initialized successfully")
+    except Exception as e:
+        logger.error(f"Failed to initialize etcd client: {e}")
+        raise
+    
+    yield
+    
+    # 关闭时清理资源
+    logger.info("Shutting down application...")
+    EtcdClientSingleton.close()
+    logger.info("Application shutdown complete")
+
+app = FastAPI(title=settings.PROJECT_NAME, lifespan=lifespan)
 
 # 添加CORS中间件
 app.add_middleware(
