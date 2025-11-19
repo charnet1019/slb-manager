@@ -99,8 +99,8 @@
               <el-table :data="nodeStatus.real_server_status" style="width: 100%" max-height="400">
                 <el-table-column prop="vip" label="VIP" width="150" />
                 <el-table-column prop="vip_port" label="VIP端口" width="100" />
-                <el-table-column prop="ip" label="真实服务器IP" width="150" />
-                <el-table-column prop="port" label="真实服务器端口" width="120" />
+                <el-table-column prop="ip" label="RS IP" width="150" />
+                <el-table-column prop="port" label="RS 端口" width="120" />
                 <el-table-column prop="weight" label="权重" width="80" />
                 <el-table-column prop="state" label="状态" width="100">
                   <template #default="scope">
@@ -136,8 +136,8 @@
               <el-table :data="nodeStatus.real_server_status" style="width: 100%" max-height="400">
                 <el-table-column prop="vip" label="VIP" width="150" />
                 <el-table-column prop="vip_port" label="VIP端口" width="100" />
-                <el-table-column prop="ip" label="真实服务器IP" width="150" />
-                <el-table-column prop="port" label="真实服务器端口" width="120" />
+                <el-table-column prop="ip" label="RS IP" width="150" />
+                <el-table-column prop="port" label="RS 端口" width="120" />
                 <el-table-column prop="service_inpkts" label="输入包数" width="120" />
                 <el-table-column prop="service_outpkts" label="输出包数" width="120" />
                 <el-table-column prop="service_inpps" label="输入包速率(pps)" width="150" />

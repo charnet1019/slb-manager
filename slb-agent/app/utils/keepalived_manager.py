@@ -566,6 +566,30 @@ class KeepalivedManager:
                             logger.debug(f"Skipping service without valid addr or port: {service}")
                             continue
                         
+                        # 获取虚拟服务器配置信息
+                        sched_name = service.get('sched_name', 'rr')  # 调度算法
+                        protocol_num = service.get('protocol', 6)  # 协议编号，6=TCP, 17=UDP
+                        protocol = 'TCP' if protocol_num == 6 else 'UDP' if protocol_num == 17 else str(protocol_num)
+                        
+                        # 获取flags以判断LB类型（NAT/DR/TUN）
+                        # 必须使用IPVS_SVC_ATTR_FLAGS而不是flags字段
+                        # IPVS转发方法定义：0=NAT, 2=TUN, 3=DR
+                        flags_data = service.get('IPVS_SVC_ATTR_FLAGS', {})
+                        if isinstance(flags_data, dict):
+                            flags = flags_data.get('flags', 0)
+                        else:
+                            flags = flags_data
+                        
+                        fwd_method = flags & 0x0007  # 提取转发方式位（低3位）
+                        if fwd_method == 0:
+                            lb_kind = 'NAT'  # Masquerading
+                        elif fwd_method == 2:
+                            lb_kind = 'TUN'  # Tunneling
+                        elif fwd_method == 3:
+                            lb_kind = 'DR'   # Direct Routing
+                        else:
+                            lb_kind = 'UNKNOWN'
+                        
                         # 获取服务统计信息（优先使用64位统计）
                         service_stats_data = service.get('IPVS_SVC_ATTR_STATS64') or service.get('IPVS_SVC_ATTR_STATS', {})
                         if isinstance(service_stats_data, dict):
@@ -591,7 +615,7 @@ class KeepalivedManager:
                                     weight = dest.get('IPVS_DEST_ATTR_WEIGHT', 1)
                                     rs_state = 'UP' if weight > 0 else 'DOWN'
                                     
-                                    # 基本信息
+                                    # 基本信息（包含虚拟服务器配置）
                                     rs_info = {
                                         'vip': vip,
                                         'vip_port': vip_port,
@@ -602,6 +626,10 @@ class KeepalivedManager:
                                         'active_conns': dest.get('IPVS_DEST_ATTR_ACTIVE_CONNS', 0),
                                         'inact_conns': dest.get('IPVS_DEST_ATTR_INACT_CONNS', 0),
                                         'persist_conns': dest.get('IPVS_DEST_ATTR_PERSIST_CONNS', 0),
+                                        # 虚拟服务器配置信息
+                                        'scheduler': sched_name,  # 调度算法
+                                        'protocol': protocol,      # 协议
+                                        'lb_kind': lb_kind,        # 负载均衡类型
                                     }
                                     
                                     # 添加服务级别的统计信息

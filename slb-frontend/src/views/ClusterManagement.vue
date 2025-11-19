@@ -110,6 +110,9 @@
                     >
                       <el-table-column prop="vip" label="VIP" width="150" />
                       <el-table-column prop="vip_port" label="VIP端口" width="100" />
+                      <el-table-column prop="scheduler" label="调度算法" width="100" />
+                      <el-table-column prop="lb_kind" label="负载均衡类型" width="120" />
+                      <el-table-column prop="protocol" label="协议" width="80" />
                       <el-table-column prop="ip" label="RS IP" width="150" />
                       <el-table-column prop="port" label="RS端口" width="100" />
                       <el-table-column prop="weight" label="权重" width="80" />
