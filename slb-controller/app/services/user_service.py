@@ -47,7 +47,7 @@ class UserService:
     
     def authenticate(self, username: str, password: str) -> Optional[dict]:
         """验证用户凭证"""
-        # 检查是否是admin
+        # 检查是否是admin超级管理员
         admin_key = f"{USERS_PREFIX}/admin"
         admin_data = get_json(self.etcd, admin_key)
         
@@ -55,18 +55,20 @@ class UserService:
             if verify_password(password, admin_data["password"]):
                 return {
                     "username": admin_data["username"],
-                    "is_admin": True
+                    "is_admin": True,
+                    "is_super_admin": True  # 超级管理员
                 }
             return None
         
-        # 检查普通用户
+        # 检查普通用户和普通管理员
         user_key = f"{USERS_PREFIX}/users/{username}"
         user_data = get_json(self.etcd, user_key)
         
         if user_data and verify_password(password, user_data["password"]):
             return {
                 "username": user_data["username"],
-                "is_admin": False
+                "is_admin": user_data.get("is_admin", False),
+                "is_super_admin": False  # 非超级管理员
             }
         
         return None

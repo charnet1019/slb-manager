@@ -64,10 +64,20 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
 
 
 def require_admin(current_user: dict = Depends(get_current_user)) -> dict:
-    """要求管理员权限"""
+    """要求管理员权限（普通管理员或超级管理员）"""
     if not current_user.get("is_admin", False):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="需要管理员权限"
+        )
+    return current_user
+
+
+def require_super_admin(current_user: dict = Depends(get_current_user)) -> dict:
+    """要求超级管理员权限（仅用于用户管理）"""
+    if not current_user.get("is_super_admin", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="需要超级管理员权限"
         )
     return current_user

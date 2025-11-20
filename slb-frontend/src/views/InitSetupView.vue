@@ -115,6 +115,7 @@ const handleInit = async () => {
           localStorage.setItem('access_token', response.data.access_token)
           localStorage.setItem('username', response.data.username)
           localStorage.setItem('is_admin', String(response.data.is_admin))
+          localStorage.setItem('is_super_admin', String(response.data.is_super_admin || false))
           
           ElMessage.success('登录成功')
           router.push('/')

@@ -9,7 +9,7 @@ from app.schemas.user import (
     PasswordChangeRequest, InitAdminRequest
 )
 from app.services.user_service import UserService
-from app.utils.auth import create_access_token, get_current_user, require_admin
+from app.utils.auth import create_access_token, get_current_user, require_admin, require_super_admin
 from app.core.etcd_client import get_etcd_client
 
 logger = logging.getLogger(__name__)
@@ -56,15 +56,20 @@ def login(
             detail="用户名或密码错误"
         )
     
-    # 创建access token
+    # 创建access token，包含is_super_admin字段
     access_token = create_access_token(
-        data={"sub": user["username"], "is_admin": user["is_admin"]}
+        data={
+            "sub": user["username"], 
+            "is_admin": user["is_admin"],
+            "is_super_admin": user.get("is_super_admin", False)
+        }
     )
     
     return LoginResponse(
         access_token=access_token,
         username=user["username"],
-        is_admin=user["is_admin"]
+        is_admin=user["is_admin"],
+        is_super_admin=user.get("is_super_admin", False)
     )
 
 
@@ -92,20 +97,20 @@ def change_password(
 
 @router.get("/users", response_model=List[UserResponse])
 def list_users(
-    current_user: dict = Depends(require_admin),
+    current_user: dict = Depends(require_super_admin),
     service: UserService = Depends(get_user_service)
 ):
-    """列出所有用户（需要管理员权限）"""
+    """列出所有用户（需要超级管理员权限）"""
     return service.list_users()
 
 
 @router.post("/users", response_model=UserResponse)
 def create_user(
     user: UserCreate,
-    current_user: dict = Depends(require_admin),
+    current_user: dict = Depends(require_super_admin),
     service: UserService = Depends(get_user_service)
 ):
-    """创建用户（需要管理员权限）"""
+    """创建用户（需要超级管理员权限）"""
     try:
         result = service.create_user(user.username, user.password, user.is_admin)
         return result
@@ -119,10 +124,10 @@ def create_user(
 @router.delete("/users/{username}")
 def delete_user(
     username: str,
-    current_user: dict = Depends(require_admin),
+    current_user: dict = Depends(require_super_admin),
     service: UserService = Depends(get_user_service)
 ):
-    """删除用户（需要管理员权限）"""
+    """删除用户（需要超级管理员权限）"""
     try:
         result = service.delete_user(username)
         return result
@@ -146,10 +151,10 @@ def get_current_user_info(current_user: dict = Depends(get_current_user)):
 def reset_user_password(
     username: str,
     request: dict,
-    current_user: dict = Depends(require_admin),
+    current_user: dict = Depends(require_super_admin),
     service: UserService = Depends(get_user_service)
 ):
-    """管理员重置用户密码"""
+    """管理员重置用户密码（需要超级管理员权限）"""
     try:
         new_password = request.get("new_password")
         if not new_password:
@@ -168,10 +173,10 @@ def reset_user_password(
 def update_user_role(
     username: str,
     request: dict,
-    current_user: dict = Depends(require_admin),
+    current_user: dict = Depends(require_super_admin),
     service: UserService = Depends(get_user_service)
 ):
-    """管理员修改用户角色"""
+    """管理员修改用户角色（需要超级管理员权限）"""
     try:
         is_admin = request.get("is_admin")
         if is_admin is None:

@@ -77,6 +77,7 @@ const handleLogin = async () => {
       localStorage.setItem('access_token', response.data.access_token)
       localStorage.setItem('username', response.data.username)
       localStorage.setItem('is_admin', String(response.data.is_admin))
+      localStorage.setItem('is_super_admin', String(response.data.is_super_admin || false))
       
       // 如果选择了记住密码，将用户名和密码保存到localStorage
       if (loginForm.rememberMe) {

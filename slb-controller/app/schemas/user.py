@@ -41,6 +41,7 @@ class LoginResponse(BaseModel):
     token_type: str = "bearer"
     username: str
     is_admin: bool
+    is_super_admin: bool = False
 
 
 class PasswordChangeRequest(BaseModel):

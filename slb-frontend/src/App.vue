@@ -8,6 +8,7 @@ import 'element-plus/dist/index.css'
 const router = useRouter()
 const route = useRoute()
 const isAdmin = ref(false)
+const isSuperAdmin = ref(false)
 const username = ref('')
 const isLoggedIn = ref(false)
 const showUserMenu = ref(false)
@@ -25,6 +26,7 @@ const checkAuth = () => {
   const token = localStorage.getItem('access_token')
   isLoggedIn.value = !!token
   isAdmin.value = localStorage.getItem('is_admin') === 'true'
+  isSuperAdmin.value = localStorage.getItem('is_super_admin') === 'true'
   username.value = localStorage.getItem('username') || ''
 }
 
@@ -48,6 +50,7 @@ const handleLogout = () => {
   localStorage.removeItem('access_token')
   localStorage.removeItem('username')
   localStorage.removeItem('is_admin')
+  localStorage.removeItem('is_super_admin')
   isLoggedIn.value = false
   showUserMenu.value = false
   ElMessage.success('已退出登录')
@@ -132,7 +135,7 @@ onMounted(() => {
         <el-menu-item index="/">节点管理</el-menu-item>
         <el-menu-item index="/clusters">集群管理</el-menu-item>
         <el-menu-item index="/monitor">实时监控</el-menu-item>
-        <el-menu-item v-if="isAdmin" index="/users">用户管理</el-menu-item>
+        <el-menu-item v-if="isSuperAdmin" index="/users">用户管理</el-menu-item>
       </el-menu>
       <div class="user-section">
         <div class="user-area" @mouseenter="handleMouseEnter" @mouseleave="handleMouseLeave">
