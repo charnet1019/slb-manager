@@ -171,6 +171,9 @@ export const authAPI = {
   
   // 重置用户密码（管理员）
   resetUserPassword: (username: string, newPassword: string) => apiClient.post(`/users/${username}/reset-password`, { new_password: newPassword }),
+  
+  // 更新用户角色（管理员）
+  updateUserRole: (username: string, isAdmin: boolean) => apiClient.put(`/users/${username}/role`, { is_admin: isAdmin }),
 };
 
 export default apiClient;

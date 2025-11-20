@@ -22,8 +22,15 @@
             {{ formatTime(scope.row.created_at) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200">
+        <el-table-column label="操作" width="250">
           <template #default="scope">
+            <el-button
+              v-if="!scope.row.is_admin"
+              size="small"
+              @click="showEditUserDialog(scope.row)"
+            >
+              编辑
+            </el-button>
             <el-button
               size="small"
               @click="showResetPasswordDialog(scope.row.username)"
@@ -72,6 +79,34 @@
       </template>
     </el-dialog>
     
+    <!-- 编辑用户对话框 -->
+    <el-dialog v-model="editUserDialogVisible" title="编辑用户" width="500px">
+      <el-alert
+        title="修改用户角色"
+        :description="`正在修改用户 '${currentEditUsername}' 的角色`"
+        type="info"
+        :closable="false"
+        style="margin-bottom: 20px;"
+      />
+      <el-form :model="editUserForm" label-width="80px">
+        <el-form-item label="用户名">
+          <el-input v-model="currentEditUsername" disabled />
+        </el-form-item>
+        <el-form-item label="角色">
+          <el-radio-group v-model="editUserForm.is_admin">
+            <el-radio :label="false">普通用户</el-radio>
+            <el-radio :label="true">管理员</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <span class="dialog-footer">
+          <el-button @click="editUserDialogVisible = false">取消</el-button>
+          <el-button type="primary" @click="updateUserRole">保存</el-button>
+        </span>
+      </template>
+    </el-dialog>
+    
     <!-- 重置密码对话框 -->
     <el-dialog v-model="resetPasswordDialogVisible" title="修改密码" width="500px">
       <el-alert
@@ -116,6 +151,7 @@ import { authAPI } from '../services/api'
 
 const users = ref([])
 const addUserDialogVisible = ref(false)
+const editUserDialogVisible = ref(false)
 const resetPasswordDialogVisible = ref(false)
 const currentEditUsername = ref('')
 const addUserFormRef = ref()
@@ -124,6 +160,10 @@ const resetPasswordFormRef = ref()
 const newUser = reactive({
   username: '',
   password: '',
+  is_admin: false
+})
+
+const editUserForm = reactive({
   is_admin: false
 })
 
@@ -255,6 +295,24 @@ const resetPassword = async () => {
       ElMessage.error(error.response?.data?.detail || '重置密码失败')
     }
   })
+}
+
+const showEditUserDialog = (user: any) => {
+  currentEditUsername.value = user.username
+  editUserForm.is_admin = user.is_admin
+  editUserDialogVisible.value = true
+}
+
+const updateUserRole = async () => {
+  try {
+    await authAPI.updateUserRole(currentEditUsername.value, editUserForm.is_admin)
+    ElMessage.success(`用户 ${currentEditUsername.value} 的角色已更新`)
+    editUserDialogVisible.value = false
+    fetchUsers()
+  } catch (error: any) {
+    console.error('Update user role failed:', error)
+    ElMessage.error(error.response?.data?.detail || '修改用户角色失败')
+  }
 }
 
 const formatTime = (timeStr: string) => {

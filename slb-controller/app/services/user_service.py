@@ -219,3 +219,36 @@ class UserService:
         
         logger.info(f"Password reset for user: {username}")
         return {"message": f"用户 {username} 的密码已重置"}
+    
+    def update_user_role(self, username: str, is_admin: bool) -> dict:
+        """管理员修改用户角色"""
+        # 查找用户
+        user_key = f"{USERS_PREFIX}/users/{username}"
+        user_data = get_json(self.etcd, user_key)
+        
+        if not user_data:
+            raise ValueError(f"用户 {username} 不存在")
+        
+        # 如果要升级为管理员，检查是否已存在管理员
+        if is_admin:
+            admin_data = get_json(self.etcd, f"{USERS_PREFIX}/admin")
+            if admin_data:
+                raise ValueError("系统已存在管理员账户，不能创建多个管理员")
+            
+            # 删除普通用户记录
+            self.etcd.delete(user_key)
+            
+            # 创建管理员记录
+            admin_key = f"{USERS_PREFIX}/admin"
+            user_data["is_admin"] = True
+            put_json(self.etcd, admin_key, user_data)
+            
+            logger.info(f"User {username} upgraded to admin")
+            return {"message": f"用户 {username} 已升级为管理员"}
+        else:
+            # 修改为普通用户（只更新is_admin字段）
+            user_data["is_admin"] = False
+            put_json(self.etcd, user_key, user_data)
+            
+            logger.info(f"User {username} role updated to regular user")
+            return {"message": f"用户 {username} 的角色已更新"}

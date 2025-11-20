@@ -162,3 +162,25 @@ def reset_user_password(
     except Exception as e:
         logger.error(f"Reset password failed: {e}")
         raise HTTPException(status_code=500, detail="重置密码失败")
+
+
+@router.put("/users/{username}/role")
+def update_user_role(
+    username: str,
+    request: dict,
+    current_user: dict = Depends(require_admin),
+    service: UserService = Depends(get_user_service)
+):
+    """管理员修改用户角色"""
+    try:
+        is_admin = request.get("is_admin")
+        if is_admin is None:
+            raise HTTPException(status_code=400, detail="请提供角色信息")
+        
+        result = service.update_user_role(username, is_admin)
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Update user role failed: {e}")
+        raise HTTPException(status_code=500, detail="修改用户角色失败")
