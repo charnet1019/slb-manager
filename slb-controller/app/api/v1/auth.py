@@ -107,7 +107,7 @@ def create_user(
 ):
     """创建用户（需要管理员权限）"""
     try:
-        result = service.create_user(user.username, user.password)
+        result = service.create_user(user.username, user.password, user.is_admin)
         return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

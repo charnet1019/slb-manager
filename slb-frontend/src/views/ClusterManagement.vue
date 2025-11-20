@@ -1,7 +1,7 @@
 <template>
   <div class="cluster-management">
     <!-- 创建集群按钮 -->
-    <div class="create-cluster-section">
+    <div class="create-cluster-section" v-if="isAdmin">
       <el-button type="primary" @click="showCreateClusterDialog">创建集群</el-button>
     </div>
     
@@ -37,6 +37,7 @@
             </div>
             <div class="cluster-cell cell-action">
               <el-button 
+                v-if="isAdmin"
                 size="small" 
                 type="primary" 
                 @click.stop="showAddNodeDialog(cluster.name)"
@@ -44,6 +45,7 @@
                 添加节点
               </el-button>
               <el-button 
+                v-if="isAdmin"
                 size="small" 
                 type="primary" 
                 @click.stop="editCluster(cluster.name)"
@@ -51,12 +53,14 @@
                 编辑
               </el-button>
               <el-button 
+                v-if="isAdmin"
                 size="small" 
                 type="danger" 
                 @click.stop="deleteCluster(cluster.name)"
               >
                 删除
               </el-button>
+              <span v-if="!isAdmin" style="color: #909399; font-size: 12px;">仅查看</span>
             </div>
           </div>
           
@@ -93,9 +97,10 @@
                       </el-tag>
                     </el-col>
                     <el-col :span="6" class="node-info-col node-actions">
-                      <el-button size="small" @click="editKeepalivedConfig(cluster.name, node.name)">编辑</el-button>
-                      <el-button size="small" type="success" @click="applyConfigToNode(cluster.name, node.name)">应用</el-button>
-                      <el-button size="small" type="danger" @click="deleteNode(cluster.name, node.name)">删除</el-button>
+                      <el-button v-if="isAdmin" size="small" @click="editKeepalivedConfig(cluster.name, node.name)">编辑</el-button>
+                      <el-button v-if="isAdmin" size="small" type="success" @click="applyConfigToNode(cluster.name, node.name)">应用</el-button>
+                      <el-button v-if="isAdmin" size="small" type="danger" @click="deleteNode(cluster.name, node.name)">删除</el-button>
+                      <span v-if="!isAdmin" style="color: #909399; font-size: 12px;">无权限</span>
                     </el-col>
                   </el-row>
                 </div>
@@ -222,6 +227,8 @@ import {
 } from 'element-plus'
 import { clusterAPI, nodeAPI, slbAPI } from '../services/api'
 import SLBConfigEditor from '../components/SLBConfigEditor.vue'
+
+const isAdmin = ref(localStorage.getItem('is_admin') === 'true')
 
 // 集群数据
 const clusters = ref([])

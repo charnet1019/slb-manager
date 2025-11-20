@@ -164,7 +164,7 @@ export const authAPI = {
   listUsers: () => apiClient.get('/users'),
   
   // 创建用户（管理员）
-  createUser: (username: string, password: string) => apiClient.post('/users', { username, password }),
+  createUser: (username: string, password: string, isAdmin: boolean = false) => apiClient.post('/users', { username, password, is_admin: isAdmin }),
   
   // 删除用户（管理员）
   deleteUser: (username: string) => apiClient.delete(`/users/${username}`),

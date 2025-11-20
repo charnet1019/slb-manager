@@ -15,7 +15,8 @@
         </el-table-column>
         <el-table-column label="操作" width="100">
           <template #default="scope">
-            <el-button size="small" type="danger" @click="deleteNode(scope.row)">删除</el-button>
+            <el-button v-if="isAdmin" size="small" type="danger" @click="deleteNode(scope.row)">删除</el-button>
+            <span v-else style="color: #909399; font-size: 12px;">无权限</span>
           </template>
         </el-table-column>
       </el-table>
@@ -192,12 +193,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElTable, ElTableColumn, ElButton, ElDialog, ElForm, ElFormItem, ElTabs, ElTabPane, ElTag, ElAlert, ElMessageBox, ElMessage } from 'element-plus'
 import { nodeAPI } from '../services/api'
 
 const router = useRouter()
+const isAdmin = ref(localStorage.getItem('is_admin') === 'true')
 
 // 节点数据
 const unassignedNodes = ref([])

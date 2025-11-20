@@ -12,6 +12,7 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     """创建用户"""
     password: str = Field(..., min_length=6, description="密码")
+    is_admin: bool = Field(default=False, description="是否为管理员")
 
 
 class UserUpdate(BaseModel):

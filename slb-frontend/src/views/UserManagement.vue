@@ -57,6 +57,12 @@
             show-password
           />
         </el-form-item>
+        <el-form-item label="角色" prop="is_admin">
+          <el-radio-group v-model="newUser.is_admin">
+            <el-radio :label="false">普通用户</el-radio>
+            <el-radio :label="true">管理员</el-radio>
+          </el-radio-group>
+        </el-form-item>
       </el-form>
       <template #footer>
         <span class="dialog-footer">
@@ -105,7 +111,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { ElCard, ElButton, ElTable, ElTableColumn, ElTag, ElDialog, ElForm, ElFormItem, ElInput, ElMessageBox, ElMessage, ElAlert } from 'element-plus'
+import { ElCard, ElButton, ElTable, ElTableColumn, ElTag, ElDialog, ElForm, ElFormItem, ElInput, ElRadioGroup, ElRadio, ElMessageBox, ElMessage, ElAlert } from 'element-plus'
 import { authAPI } from '../services/api'
 
 const users = ref([])
@@ -117,7 +123,8 @@ const resetPasswordFormRef = ref()
 
 const newUser = reactive({
   username: '',
-  password: ''
+  password: '',
+  is_admin: false
 })
 
 const resetPasswordForm = reactive({
@@ -181,6 +188,7 @@ const fetchUsers = async () => {
 const showAddUserDialog = () => {
   newUser.username = ''
   newUser.password = ''
+  newUser.is_admin = false
   addUserDialogVisible.value = true
 }
 
@@ -191,7 +199,7 @@ const addUser = async () => {
     if (!valid) return
     
     try {
-      await authAPI.createUser(newUser.username, newUser.password)
+      await authAPI.createUser(newUser.username, newUser.password, newUser.is_admin)
       ElMessage.success('用户添加成功')
       addUserDialogVisible.value = false
       fetchUsers()

@@ -7,6 +7,7 @@ from app.services.cluster_service import ClusterService
 from app.schemas.slb import SLBConfig
 from app.core.config import settings
 from app.core.etcd_client import get_etcd_client
+from app.utils.auth import require_admin
 
 router = APIRouter()
 
@@ -19,9 +20,14 @@ def get_cluster_service(etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client
     return ClusterService(etcd_client)
 
 @router.post("/clusters/{cluster_name}/slb")
-def create_slb(cluster_name: str, slb_config: SLBConfig, service: SLBService = Depends(get_slb_service)):
+def create_slb(
+    cluster_name: str, 
+    slb_config: SLBConfig, 
+    current_user: dict = Depends(require_admin),
+    service: SLBService = Depends(get_slb_service)
+):
     """
-    为集群创建SLB配置
+    为集群创建SLB配置（需要管理员权限）
     """
     try:
         return service.create_slb(cluster_name, slb_config)
@@ -59,9 +65,13 @@ def get_keepalived_config(cluster_name: str, node_name: str, service: SLBService
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/clusters/{cluster_name}/apply")
-def apply_slb_config(cluster_name: str, service: SLBService = Depends(get_slb_service)):
+def apply_slb_config(
+    cluster_name: str, 
+    current_user: dict = Depends(require_admin),
+    service: SLBService = Depends(get_slb_service)
+):
     """
-    将SLB配置应用到集群中的所有节点
+    将SLB配置应用到集群中的所有节点（需要管理员权限）
     """
     try:
         result = service.apply_slb_config_to_nodes(cluster_name)
@@ -72,9 +82,14 @@ def apply_slb_config(cluster_name: str, service: SLBService = Depends(get_slb_se
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/clusters/{cluster_name}/apply/{node_name}")
-def apply_slb_config_to_node(cluster_name: str, node_name: str, service: SLBService = Depends(get_slb_service)):
+def apply_slb_config_to_node(
+    cluster_name: str, 
+    node_name: str, 
+    current_user: dict = Depends(require_admin),
+    service: SLBService = Depends(get_slb_service)
+):
     """
-    将SLB配置应用到指定节点
+    将SLB配置应用到指定节点（需要管理员权限）
     """
     try:
         result = service.apply_slb_config_to_node(cluster_name, node_name)

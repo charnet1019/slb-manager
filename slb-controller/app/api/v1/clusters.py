@@ -8,6 +8,7 @@ from app.schemas.slb import ClusterInfo, NodeInfo, RealServer
 from app.services.cluster_service import ClusterService
 from app.core.config import CLUSTERS_PREFIX, NODES_PREFIX, CLUSTER_NODES, CLUSTER_RS, CLUSTER_CONFIG, settings
 from app.core.etcd_client import get_etcd_client
+from app.utils.auth import require_admin
 
 # 配置日志
 logger = logging.getLogger(__name__)
@@ -29,9 +30,14 @@ def list_clusters(service: ClusterService = Depends(get_cluster_service)):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/clusters/{cluster_name}")
-def create_cluster(cluster_name: str, cluster_info: Union[ClusterInfo, None] = None, service: ClusterService = Depends(get_cluster_service)):
+def create_cluster(
+    cluster_name: str, 
+    cluster_info: Union[ClusterInfo, None] = None, 
+    current_user: dict = Depends(require_admin),
+    service: ClusterService = Depends(get_cluster_service)
+):
     """
-    创建新集群
+    创建新集群（需要管理员权限）
     """
     try:
         # 如果没有提供集群信息，则创建一个默认的
@@ -59,9 +65,14 @@ def get_cluster(cluster_name: str, service: ClusterService = Depends(get_cluster
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.put("/clusters/{cluster_name}")
-def update_cluster(cluster_name: str, cluster_info: ClusterInfo, service: ClusterService = Depends(get_cluster_service)):
+def update_cluster(
+    cluster_name: str, 
+    cluster_info: ClusterInfo, 
+    current_user: dict = Depends(require_admin),
+    service: ClusterService = Depends(get_cluster_service)
+):
     """
-    更新集群信息
+    更新集群信息（需要管理员权限）
     """
     try:
         return service.update_cluster(cluster_name, cluster_info)
@@ -71,9 +82,14 @@ def update_cluster(cluster_name: str, cluster_info: ClusterInfo, service: Cluste
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/clusters/{cluster_name}")
-def delete_cluster(cluster_name: str, service: ClusterService = Depends(get_cluster_service), etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)):
+def delete_cluster(
+    cluster_name: str, 
+    current_user: dict = Depends(require_admin),
+    service: ClusterService = Depends(get_cluster_service), 
+    etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)
+):
     """
-    删除集群
+    删除集群（需要管理员权限）
     """
     try:
         # 获取集群下的所有节点
@@ -154,9 +170,14 @@ def get_node_rs_status(cluster_name: str, node_name: str, service: ClusterServic
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/clusters/{cluster_name}/nodes")
-def add_node(cluster_name: str, node_info: NodeInfo, etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)):
+def add_node(
+    cluster_name: str, 
+    node_info: NodeInfo, 
+    current_user: dict = Depends(require_admin),
+    etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)
+):
     """
-    为集群添加节点
+    为集群添加节点（需要管理员权限）
     """
     try:
         # 检查集群是否存在
@@ -213,9 +234,15 @@ def add_node(cluster_name: str, node_info: NodeInfo, etcd_client: etcd3.Etcd3Cli
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.put("/clusters/{cluster_name}/nodes/{node_name}")
-def update_node(cluster_name: str, node_name: str, node_info: NodeInfo, etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)):
+def update_node(
+    cluster_name: str, 
+    node_name: str, 
+    node_info: NodeInfo, 
+    current_user: dict = Depends(require_admin),
+    etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)
+):
     """
-    更新集群中的节点信息
+    更新集群中的节点信息（需要管理员权限）
     """
     try:
         node_key = f"{CLUSTER_NODES.format(cluster_name=cluster_name)}/{node_name}"
@@ -235,9 +262,14 @@ def update_node(cluster_name: str, node_name: str, node_info: NodeInfo, etcd_cli
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/clusters/{cluster_name}/nodes/{node_name}")
-def delete_node(cluster_name: str, node_name: str, etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)):
+def delete_node(
+    cluster_name: str, 
+    node_name: str, 
+    current_user: dict = Depends(require_admin),
+    etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)
+):
     """
-    从集群中删除节点
+    从集群中删除节点（需要管理员权限）
     """
     try:
         node_key = f"{CLUSTER_NODES.format(cluster_name=cluster_name)}/{node_name}"
@@ -433,9 +465,15 @@ def list_all_nodes(service: ClusterService = Depends(get_cluster_service)):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/clusters/{cluster_name}/assign/{node_name}")
-def assign_node_to_cluster(cluster_name: str, node_name: str, role: str = "backup", service: ClusterService = Depends(get_cluster_service)):
+def assign_node_to_cluster(
+    cluster_name: str, 
+    node_name: str, 
+    role: str = "backup", 
+    current_user: dict = Depends(require_admin),
+    service: ClusterService = Depends(get_cluster_service)
+):
     """
-    将节点分配到指定集群
+    将节点分配到指定集群（需要管理员权限）
     """
     try:
         return service.assign_node_to_cluster(cluster_name, node_name, role)
@@ -445,9 +483,13 @@ def assign_node_to_cluster(cluster_name: str, node_name: str, role: str = "backu
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/nodes/{node_name}")
-def delete_unassigned_node(node_name: str, etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)):
+def delete_unassigned_node(
+    node_name: str, 
+    current_user: dict = Depends(require_admin),
+    etcd_client: etcd3.Etcd3Client = Depends(get_etcd_client)
+):
     """
-    删除未分配的节点
+    删除未分配的节点（需要管理员权限）
     """
     try:
         # 检查节点是否存在

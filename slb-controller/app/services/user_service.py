@@ -71,35 +71,60 @@ class UserService:
         
         return None
     
-    def create_user(self, username: str, password: str) -> dict:
-        """创建普通用户"""
-        user_key = f"{USERS_PREFIX}/users/{username}"
-        
-        # 检查用户是否已存在
-        if get_json(self.etcd, user_key):
-            raise ValueError(f"用户 {username} 已存在")
-        
-        # 检查是否与admin同名
-        admin_data = get_json(self.etcd, f"{USERS_PREFIX}/admin")
-        if admin_data and admin_data["username"] == username:
-            raise ValueError(f"用户名 {username} 已被使用")
-        
-        user_data = {
-            "username": username,
-            "password": hash_password(password),
-            "is_admin": False,
-            "created_at": datetime.now().isoformat()
-        }
-        
-        if not put_json(self.etcd, user_key, user_data):
-            raise Exception("创建用户失败")
-        
-        logger.info(f"User created: {username}")
-        return {
-            "username": username,
-            "created_at": user_data["created_at"],
-            "is_admin": False
-        }
+    def create_user(self, username: str, password: str, is_admin: bool = False) -> dict:
+        """创建用户（支持指定角色）"""
+        # 如果是管理员，检查是否已存在管理员
+        if is_admin:
+            admin_key = f"{USERS_PREFIX}/admin"
+            existing_admin = get_json(self.etcd, admin_key)
+            if existing_admin:
+                raise ValueError("系统已存在管理员账户，不能创建多个管理员")
+            
+            user_data = {
+                "username": username,
+                "password": hash_password(password),
+                "is_admin": True,
+                "created_at": datetime.now().isoformat()
+            }
+            
+            if not put_json(self.etcd, admin_key, user_data):
+                raise Exception("创建管理员失败")
+            
+            logger.info(f"Admin created: {username}")
+            return {
+                "username": username,
+                "created_at": user_data["created_at"],
+                "is_admin": True
+            }
+        else:
+            # 创建普通用户
+            user_key = f"{USERS_PREFIX}/users/{username}"
+            
+            # 检查用户是否已存在
+            if get_json(self.etcd, user_key):
+                raise ValueError(f"用户 {username} 已存在")
+            
+            # 检查是否与admin同名
+            admin_data = get_json(self.etcd, f"{USERS_PREFIX}/admin")
+            if admin_data and admin_data["username"] == username:
+                raise ValueError(f"用户名 {username} 已被使用")
+            
+            user_data = {
+                "username": username,
+                "password": hash_password(password),
+                "is_admin": False,
+                "created_at": datetime.now().isoformat()
+            }
+            
+            if not put_json(self.etcd, user_key, user_data):
+                raise Exception("创建用户失败")
+            
+            logger.info(f"User created: {username}")
+            return {
+                "username": username,
+                "created_at": user_data["created_at"],
+                "is_admin": False
+            }
     
     def change_password(self, username: str, old_password: str, new_password: str, is_admin: bool) -> dict:
         """修改密码"""
@@ -146,7 +171,7 @@ class UserService:
                 user_data = json.loads(value.decode())
                 users.append({
                     "username": user_data["username"],
-                    "is_admin": False,
+                    "is_admin": user_data.get("is_admin", False),
                     "created_at": user_data["created_at"]
                 })
         
