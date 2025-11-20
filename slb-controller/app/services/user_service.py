@@ -229,6 +229,12 @@ class UserService:
         if not user_data:
             raise ValueError(f"用户 {username} 不存在")
         
+        # 检查角色是否有变化
+        current_is_admin = user_data.get("is_admin", False)
+        if current_is_admin == is_admin:
+            # 角色没有变化，直接返回
+            return {"message": f"用户 {username} 的角色未变化"}
+        
         # 如果要升级为管理员，检查是否已存在管理员
         if is_admin:
             admin_data = get_json(self.etcd, f"{USERS_PREFIX}/admin")
