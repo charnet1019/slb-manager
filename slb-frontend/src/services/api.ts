@@ -7,6 +7,35 @@ const apiClient = axios.create({
   timeout: 10000,
 });
 
+// 请求拦截器 - 添加token
+apiClient.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem('access_token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => {
+    return Promise.reject(error);
+  }
+);
+
+// 响应拦截器 - 处理1未授权
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      // token过期或无效，清空用户信息并跳转到登录页
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('username');
+      localStorage.removeItem('is_admin');
+      window.location.href = '/login';
+    }
+    return Promise.reject(error);
+  }
+);
+
 // 集群管理相关API
 export const clusterAPI = {
   // 获取所有集群
@@ -98,7 +127,7 @@ export const slbAPI = {
   // 获取节点的Keepalived配置
   getKeepalivedConfig: (clusterName: string, nodeName: string) => apiClient.get(`/clusters/${clusterName}/slb/keepalived/${nodeName}`),
   
-  // 回滚SLB配置
+  // 回滚 SLB配置
   rollbackSLBConfig: (clusterName: string, versionId: string) => apiClient.post(`/clusters/${clusterName}/rollback/${versionId}`),
   
   // 获取配置版本列表
@@ -112,6 +141,36 @@ export const slbAPI = {
   
   // 应用SLB配置到指定节点
   applySLBConfigToNode: (clusterName: string, nodeName: string) => apiClient.post(`/clusters/${clusterName}/apply/${nodeName}`),
+};
+
+// 用户认证与管理相关API
+export const authAPI = {
+  // 检查系统是否已初始化
+  checkInitStatus: () => apiClient.get('/auth/init-status'),
+  
+  // 初始化管理员账户
+  initAdmin: (username: string, password: string) => apiClient.post('/auth/init', { username, password }),
+  
+  // 用户登录
+  login: (username: string, password: string) => apiClient.post('/auth/login', { username, password }),
+  
+  // 修改密码
+  changePassword: (oldPassword: string, newPassword: string) => apiClient.post('/auth/change-password', { old_password: oldPassword, new_password: newPassword }),
+  
+  // 获取当前用户信息
+  getCurrentUser: () => apiClient.get('/auth/me'),
+  
+  // 列出所有用户（管理员）
+  listUsers: () => apiClient.get('/users'),
+  
+  // 创建用户（管理员）
+  createUser: (username: string, password: string) => apiClient.post('/users', { username, password }),
+  
+  // 删除用户（管理员）
+  deleteUser: (username: string) => apiClient.delete(`/users/${username}`),
+  
+  // 重置用户密码（管理员）
+  resetUserPassword: (username: string, newPassword: string) => apiClient.post(`/users/${username}/reset-password`, { new_password: newPassword }),
 };
 
 export default apiClient;

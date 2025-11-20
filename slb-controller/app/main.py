@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
-from app.api.v1 import clusters, slb, health
+from app.api.v1 import clusters, slb, health, auth
 from app.core.config import settings
 from app.core.etcd_client import EtcdClientSingleton
 import logging
@@ -39,6 +39,7 @@ app.add_middleware(
 )
 
 # 添加路由
+app.include_router(auth.router, prefix=settings.API_V1_STR)
 app.include_router(clusters.router, prefix=settings.API_V1_STR)
 app.include_router(slb.router, prefix=settings.API_V1_STR)
 app.include_router(health.router, prefix=settings.API_V1_STR)
