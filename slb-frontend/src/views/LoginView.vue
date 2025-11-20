@@ -23,6 +23,10 @@
         </el-form-item>
         
         <el-form-item>
+          <el-checkbox v-model="loginForm.rememberMe">记住密码</el-checkbox>
+        </el-form-item>
+        
+        <el-form-item>
           <el-button type="primary" @click="handleLogin" :loading="loading" style="width: 100%">
             登录
           </el-button>
@@ -33,9 +37,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElCard, ElForm, ElFormItem, ElInput, ElButton, ElMessage } from 'element-plus'
+import { ElCard, ElForm, ElFormItem, ElInput, ElButton, ElCheckbox, ElMessage } from 'element-plus'
 import { authAPI } from '../services/api'
 
 const router = useRouter()
@@ -44,7 +48,8 @@ const loading = ref(false)
 
 const loginForm = reactive({
   username: '',
-  password: ''
+  password: '',
+  rememberMe: false
 })
 
 const rules = {
@@ -73,6 +78,16 @@ const handleLogin = async () => {
       localStorage.setItem('username', response.data.username)
       localStorage.setItem('is_admin', String(response.data.is_admin))
       
+      // 如果选择了记住密码，将用户名和密码保存到localStorage
+      if (loginForm.rememberMe) {
+        localStorage.setItem('remembered_username', loginForm.username)
+        localStorage.setItem('remembered_password', loginForm.password)
+      } else {
+        // 如果没有选择，删除之前保存的
+        localStorage.removeItem('remembered_username')
+        localStorage.removeItem('remembered_password')
+      }
+      
       ElMessage.success('登录成功')
       router.push('/')
     } catch (error: any) {
@@ -83,6 +98,18 @@ const handleLogin = async () => {
     }
   })
 }
+
+// 组件加载时，检查是否有保存的用户名和密码
+onMounted(() => {
+  const rememberedUsername = localStorage.getItem('remembered_username')
+  const rememberedPassword = localStorage.getItem('remembered_password')
+  
+  if (rememberedUsername && rememberedPassword) {
+    loginForm.username = rememberedUsername
+    loginForm.password = rememberedPassword
+    loginForm.rememberMe = true
+  }
+})
 </script>
 
 <style scoped>
