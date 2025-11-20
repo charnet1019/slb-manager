@@ -73,58 +73,35 @@ class UserService:
     
     def create_user(self, username: str, password: str, is_admin: bool = False) -> dict:
         """创建用户（支持指定角色）"""
-        # 如果是管理员，检查是否已存在管理员
-        if is_admin:
-            admin_key = f"{USERS_PREFIX}/admin"
-            existing_admin = get_json(self.etcd, admin_key)
-            if existing_admin:
-                raise ValueError("系统已存在管理员账户，不能创建多个管理员")
-            
-            user_data = {
-                "username": username,
-                "password": hash_password(password),
-                "is_admin": True,
-                "created_at": datetime.now().isoformat()
-            }
-            
-            if not put_json(self.etcd, admin_key, user_data):
-                raise Exception("创建管理员失败")
-            
-            logger.info(f"Admin created: {username}")
-            return {
-                "username": username,
-                "created_at": user_data["created_at"],
-                "is_admin": True
-            }
-        else:
-            # 创建普通用户
-            user_key = f"{USERS_PREFIX}/users/{username}"
-            
-            # 检查用户是否已存在
-            if get_json(self.etcd, user_key):
-                raise ValueError(f"用户 {username} 已存在")
-            
-            # 检查是否与admin同名
-            admin_data = get_json(self.etcd, f"{USERS_PREFIX}/admin")
-            if admin_data and admin_data["username"] == username:
-                raise ValueError(f"用户名 {username} 已被使用")
-            
-            user_data = {
-                "username": username,
-                "password": hash_password(password),
-                "is_admin": False,
-                "created_at": datetime.now().isoformat()
-            }
-            
-            if not put_json(self.etcd, user_key, user_data):
-                raise Exception("创建用户失败")
-            
-            logger.info(f"User created: {username}")
-            return {
-                "username": username,
-                "created_at": user_data["created_at"],
-                "is_admin": False
-            }
+        # 检查是否与admin超级管理员同名
+        admin_data = get_json(self.etcd, f"{USERS_PREFIX}/admin")
+        if admin_data and admin_data["username"] == username:
+            raise ValueError(f"用户名 {username} 已被使用")
+        
+        # 所有普通用户和管理员都存储在users路径下
+        user_key = f"{USERS_PREFIX}/users/{username}"
+        
+        # 检查用户是否已存在
+        if get_json(self.etcd, user_key):
+            raise ValueError(f"用户 {username} 已存在")
+        
+        user_data = {
+            "username": username,
+            "password": hash_password(password),
+            "is_admin": is_admin,
+            "created_at": datetime.now().isoformat()
+        }
+        
+        if not put_json(self.etcd, user_key, user_data):
+            raise Exception("创建用户失败")
+        
+        role_name = "管理员" if is_admin else "普通用户"
+        logger.info(f"{role_name} created: {username}")
+        return {
+            "username": username,
+            "created_at": user_data["created_at"],
+            "is_admin": is_admin
+        }
     
     def change_password(self, username: str, old_password: str, new_password: str, is_admin: bool) -> dict:
         """修改密码"""
@@ -155,16 +132,17 @@ class UserService:
         """列出所有用户"""
         users = []
         
-        # 获取admin用户
+        # 获取admin超级管理员
         admin_data = get_json(self.etcd, f"{USERS_PREFIX}/admin")
         if admin_data:
             users.append({
                 "username": admin_data["username"],
                 "is_admin": True,
+                "is_super_admin": True,  # 标识超级管理员
                 "created_at": admin_data["created_at"]
             })
         
-        # 获取普通用户
+        # 获取普通用户和管理员
         users_prefix = f"{USERS_PREFIX}/users/"
         for value, metadata in self.etcd.get_prefix(users_prefix):
             if value:
@@ -172,17 +150,18 @@ class UserService:
                 users.append({
                     "username": user_data["username"],
                     "is_admin": user_data.get("is_admin", False),
+                    "is_super_admin": False,  # 非超级管理员
                     "created_at": user_data["created_at"]
                 })
         
         return users
     
     def delete_user(self, username: str) -> dict:
-        """删除用户（不能删除admin）"""
-        # 不允许删除admin
+        """删除用户（不能删除admin超级管理员）"""
+        # 不允许删除admin超级管理员
         admin_data = get_json(self.etcd, f"{USERS_PREFIX}/admin")
         if admin_data and admin_data["username"] == username:
-            raise ValueError("不能删除管理员账户")
+            raise ValueError("不能删除超级管理员账户")
         
         user_key = f"{USERS_PREFIX}/users/{username}"
         user_data = get_json(self.etcd, user_key)
@@ -222,6 +201,11 @@ class UserService:
     
     def update_user_role(self, username: str, is_admin: bool) -> dict:
         """管理员修改用户角色"""
+        # 不允许修改admin超级管理员的角色
+        admin_data = get_json(self.etcd, f"{USERS_PREFIX}/admin")
+        if admin_data and admin_data["username"] == username:
+            raise ValueError("不能修改超级管理员的角色")
+        
         # 查找用户
         user_key = f"{USERS_PREFIX}/users/{username}"
         user_data = get_json(self.etcd, user_key)
@@ -235,26 +219,10 @@ class UserService:
             # 角色没有变化，直接返回
             return {"message": f"用户 {username} 的角色未变化"}
         
-        # 如果要升级为管理员，检查是否已存在管理员
-        if is_admin:
-            admin_data = get_json(self.etcd, f"{USERS_PREFIX}/admin")
-            if admin_data:
-                raise ValueError("系统已存在管理员账户，不能创建多个管理员")
-            
-            # 删除普通用户记录
-            self.etcd.delete(user_key)
-            
-            # 创建管理员记录
-            admin_key = f"{USERS_PREFIX}/admin"
-            user_data["is_admin"] = True
-            put_json(self.etcd, admin_key, user_data)
-            
-            logger.info(f"User {username} upgraded to admin")
-            return {"message": f"用户 {username} 已升级为管理员"}
-        else:
-            # 修改为普通用户（只更新is_admin字段）
-            user_data["is_admin"] = False
-            put_json(self.etcd, user_key, user_data)
-            
-            logger.info(f"User {username} role updated to regular user")
-            return {"message": f"用户 {username} 的角色已更新"}
+        # 直接更新is_admin字段
+        user_data["is_admin"] = is_admin
+        put_json(self.etcd, user_key, user_data)
+        
+        role_name = "管理员" if is_admin else "普通用户"
+        logger.info(f"User {username} role updated to {role_name}")
+        return {"message": f"用户 {username} 已{'升级为' if is_admin else '降级为'}{role_name}"}

@@ -10,10 +10,13 @@
       
       <el-table :data="users" style="width: 100%">
         <el-table-column prop="username" label="用户名" width="200" />
-        <el-table-column prop="is_admin" label="角色" width="120">
+        <el-table-column prop="is_admin" label="角色" width="150">
           <template #default="scope">
             <el-tag :type="scope.row.is_admin ? 'danger' : 'primary'">
               {{ scope.row.is_admin ? '管理员' : '普通用户' }}
+            </el-tag>
+            <el-tag v-if="isSuperAdmin(scope.row)" type="warning" size="small" style="margin-left: 5px;">
+              超级
             </el-tag>
           </template>
         </el-table-column>
@@ -25,7 +28,7 @@
         <el-table-column label="操作" width="250">
           <template #default="scope">
             <el-button
-              v-if="!scope.row.is_admin"
+              v-if="!isSuperAdmin(scope.row)"
               size="small"
               @click="showEditUserDialog(scope.row)"
             >
@@ -38,7 +41,7 @@
               修改密码
             </el-button>
             <el-button
-              v-if="!scope.row.is_admin"
+              v-if="!isSuperAdmin(scope.row)"
               size="small"
               type="danger"
               @click="deleteUser(scope.row.username)"
@@ -319,6 +322,10 @@ const formatTime = (timeStr: string) => {
   if (!timeStr) return ''
   const date = new Date(timeStr)
   return date.toLocaleString('zh-CN')
+}
+
+const isSuperAdmin = (user: any) => {
+  return user.is_super_admin === true
 }
 
 onMounted(() => {
